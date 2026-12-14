@@ -22,6 +22,7 @@ import dev.warsha.remoteble.protocol.ServiceNode
 import dev.warsha.remoteble.protocol.INCOMPATIBLE_PROTOCOL_CLOSE_REASON
 import dev.warsha.remoteble.protocol.CLIENT_ID_HEADER
 import dev.warsha.remoteble.agent.FakeAgent
+import dev.warsha.remoteble.agent.FakeAgentBackend
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
@@ -87,6 +88,8 @@ private class MinimalBleBackend : BleBackend {
     override suspend fun write(device: DeviceHandle, char: CharRef, value: ByteArray, withResponse: Boolean) = Unit
     override fun observe(device: DeviceHandle, char: CharRef) = emptyFlow<ByteArray>()
     override suspend fun requestMtu(device: DeviceHandle, mtu: Int) = mtu
+    // Only a ConnectionWatcher reads this, and these tests run none.
+    override fun isConnected(device: DeviceHandle) = false
 }
 
 /**
@@ -172,7 +175,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun fullOpSetAndStreamsOverWebSocket() = runBlocking {
-        val server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val session = DefaultAgentSession(transportTo(port), CborProtocolCodec(), scope)
@@ -220,7 +223,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun incompatibleHelloClosesTheRealWebSocketWithTheStableProtocolSignal() = runBlocking {
-        val server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val socket = httpClient.webSocketSession(urlString = "ws://localhost:$port/agent")
@@ -252,7 +255,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun incompatibleHelloStillClosesWhenACommandArrivesFirst() = runBlocking {
-        val server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val socket = httpClient.webSocketSession(urlString = "ws://localhost:$port/agent")
@@ -269,7 +272,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun rejectsASecondLiveSocketForTheSameStableClientIdentity() = runBlocking {
-        val server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val first = httpClient.webSocketSession(urlString = "ws://localhost:$port/agent") {
@@ -419,6 +422,7 @@ class WebSocketEndToEndTest {
             authToken = TOKEN,
             operatorToken = "operator-secret",
             monitor = AgentMonitor(),
+            backend = FakeAgentBackend(),
         ).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
@@ -457,6 +461,7 @@ class WebSocketEndToEndTest {
             port = 0,
             authToken = TOKEN,
             monitor = AgentMonitor(),
+            backend = FakeAgentBackend(),
         ).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
@@ -502,6 +507,7 @@ class WebSocketEndToEndTest {
             authToken = TOKEN,
             operatorToken = "operator-secret",
             monitor = AgentMonitor(),
+            backend = FakeAgentBackend(),
         ).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
@@ -530,6 +536,7 @@ class WebSocketEndToEndTest {
             operatorToken = "operator-secret",
             allowRemoteDashboard = true,
             monitor = AgentMonitor(),
+            backend = FakeAgentBackend(),
         ).also { it.startAndAwaitReady() }
         val openPort = openServer.resolvedPort
         try {
@@ -554,14 +561,14 @@ class WebSocketEndToEndTest {
         // case 3). The mobile UI checks this before starting so the user gets an actionable message,
         // but the invariant belongs here, where it cannot be bypassed.
         assertFailsWith<IllegalArgumentException> {
-            AgentWebSocketServer(port = 0, authToken = TOKEN, operatorToken = TOKEN)
+            AgentWebSocketServer(port = 0, authToken = TOKEN, operatorToken = TOKEN, backend = FakeAgentBackend())
         }
         Unit
     }
 
     @Test
     fun oversizedFrameIsRejectedBeforeProtocolDecoding() = runBlocking {
-        val server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val socket = httpClient.webSocketSession(urlString = "ws://localhost:$port/agent")
@@ -576,7 +583,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun serverRestartReconnectsAndInFlightFailsCleanly() = runBlocking {
-        var server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        var server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val session = DefaultAgentSession(
@@ -595,7 +602,7 @@ class WebSocketEndToEndTest {
 
             // Server back -> transport reconnects -> new requests succeed.
             // Deliberately the same port: the client is retrying this exact endpoint.
-            server = AgentWebSocketServer(port).also { it.startAndAwaitReady() }
+            server = AgentWebSocketServer(port, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
             withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
             assertIs<OpResult.Ok>(session.request(Op.Connect(device)))
         } finally {
@@ -606,7 +613,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun activeSubscriptionResumesAfterServerRestart() = runBlocking {
-        var server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        var server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val session = DefaultAgentSession(
@@ -630,7 +637,7 @@ class WebSocketEndToEndTest {
                 withTimeout(10.seconds) { session.transportState.first { it == TransportState.DISCONNECTED } }
                 // Deliberately the same port: the client is retrying this exact endpoint.
                 // Deliberately the same port: the client is retrying this exact endpoint.
-            server = AgentWebSocketServer(port).also { it.startAndAwaitReady() }
+            server = AgentWebSocketServer(port, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
                 withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
 
                 // Discard any pre-drop backlog, then prove a SUSTAINED stream resumes on the
@@ -697,7 +704,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun disconnectedDeviceIsNotReplayedOnReconnect() = runBlocking {
-        var server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        var server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val session = DefaultAgentSession(
@@ -722,7 +729,7 @@ class WebSocketEndToEndTest {
                 withTimeout(10.seconds) { session.transportState.first { it == TransportState.DISCONNECTED } }
                 // Deliberately the same port: the client is retrying this exact endpoint.
                 // Deliberately the same port: the client is retrying this exact endpoint.
-            server = AgentWebSocketServer(port).also { it.startAndAwaitReady() }
+            server = AgentWebSocketServer(port, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
                 withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
 
                 // The fresh agent never received a replayed observe.start, so the subscription
@@ -741,7 +748,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun acceptsConnectionWithValidToken() = runBlocking {
-        val server = AgentWebSocketServer(port = 0, authToken = TOKEN).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, authToken = TOKEN, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val session = DefaultAgentSession(transportTo(port, authToken = TOKEN), CborProtocolCodec(), scope)
@@ -755,7 +762,7 @@ class WebSocketEndToEndTest {
 
     @Test
     fun rejectsConnectionWithWrongToken() = runBlocking {
-        val server = AgentWebSocketServer(port = 0, authToken = TOKEN).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, authToken = TOKEN, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             // No reconnect loop: the 401 fails the single handshake attempt outright.
@@ -785,7 +792,7 @@ class WebSocketEndToEndTest {
         val calls = AtomicInteger(0)
         val provider: suspend () -> String? = { calls.incrementAndGet(); currentToken.get() }
 
-        var server = AgentWebSocketServer(port = 0, authToken = TOKEN).also { it.startAndAwaitReady() }
+        var server = AgentWebSocketServer(port = 0, authToken = TOKEN, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val transport = WebSocketAgentTransport(
@@ -804,7 +811,7 @@ class WebSocketEndToEndTest {
             withTimeout(10.seconds) { session.transportState.first { it == TransportState.DISCONNECTED } }
             currentToken.set(TOKEN2)
             // Deliberately the same port: the client is retrying this exact endpoint.
-            server = AgentWebSocketServer(port, authToken = TOKEN2).also { it.startAndAwaitReady() }
+            server = AgentWebSocketServer(port, authToken = TOKEN2, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
 
             withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
             assertIs<OpResult.Ok>(session.request(Op.Connect(device)))
@@ -825,7 +832,7 @@ class WebSocketEndToEndTest {
             if (n in 2..3) throw RuntimeException("token refresh failed")
             TOKEN
         }
-        var server = AgentWebSocketServer(port = 0, authToken = TOKEN).also { it.startAndAwaitReady() }
+        var server = AgentWebSocketServer(port = 0, authToken = TOKEN, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
             val transport = WebSocketAgentTransport(
@@ -840,7 +847,7 @@ class WebSocketEndToEndTest {
             server.stop()
             withTimeout(10.seconds) { session.transportState.first { it == TransportState.DISCONNECTED } }
             // Deliberately the same port: the client is retrying this exact endpoint.
-            server = AgentWebSocketServer(port, authToken = TOKEN).also { it.startAndAwaitReady() }
+            server = AgentWebSocketServer(port, authToken = TOKEN, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
 
             withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
             assertIs<OpResult.Ok>(session.request(Op.Connect(device)))
@@ -866,7 +873,7 @@ class WebSocketEndToEndTest {
             scope,
         )
         delay(300) // let the initial attempt fail and the backoff loop take over
-        val server = AgentWebSocketServer(port).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         try {
             withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
             assertIs<OpResult.Ok>(session.request(Op.Connect(device)))

@@ -28,7 +28,7 @@ protocol version: **1**.
   See [Embedding the agent](docs/agent.md#embedding-the-agent--agent-core).
 - **`bleError` is public**, so a backend outside the agent fails ops the way the bundled ones do.
 - **`AgentWebSocketServer` takes `lanAddress` and `pairingQrSvg`.** Both were read from the platform
-  inside the server; `agent-core` has no platform code, so the host supplies them. The stock agents
+  inside the server; `agent-core` leaves both to its host. The stock agents
   pass the same implementations as before.
 
 ### Changed
@@ -37,6 +37,19 @@ protocol version: **1**.
   classes that moved keep their package, `dev.warsha.remoteble.agent`. A few declarations `:agent`
   needs across the module boundary are public but marked `@InternalRemoteBleAgentApi`; they are not
   a supported API.
+- **`AgentWebSocketServer`'s `backend` is required.** It defaulted to `FakeAgentBackend`, the canned
+  test agent, so a host that left it out served fake devices to real clients. Tests that relied on
+  the default now pass `backend = FakeAgentBackend()`.
+- **`BleBackend.isConnected` has no default.** It returned `false`, which `ConnectionWatcher` reads as a
+  drop, so a backend that left it out lost every connection within a second. Both bundled backends
+  already answered it.
+
+### Fixed
+
+- **Starting an agent server no longer takes over the process's SIGINT and SIGTERM.** On Kotlin/Native,
+  Ktor's engine installs handlers that stop only the server, so a macOS process embedding the agent
+  stopped ending on either signal. The server now puts the host's handlers back. The JVM agent was
+  never affected.
 
 ## [0.15.1] - 2026-11-02
 

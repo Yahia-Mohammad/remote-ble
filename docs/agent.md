@@ -102,17 +102,36 @@ semantics.
 ## Embedding the agent — `:agent-core`
 
 `:agent-core` is the agent without a radio. Implement [`BleBackend`](#the-radio-seam--blebackend)
-over whatever should answer the ops — a test double, a simulator, another BLE stack — and host it:
+over whatever should answer the ops — a test double, a simulator, another BLE stack — and host it
+the way the stock agents do:
 
 ```kotlin
+val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+val radio = MyBackend()
+// One registry, shared: the op handler leases through it, the watcher reports drops into it.
+val registry = PeripheralRegistry(scope, onRelease = { handle -> radio.disconnect(DeviceHandle(handle)) })
 val server = AgentWebSocketServer(
     port = 0,                       // 0 = let the OS choose; read it back from resolvedPort
     host = "127.0.0.1",
-    backend = BleAgentBackend(MyBackend()),
+    backend = BleAgentBackend(radio, scope, registry = registry),
+    registry = registry,            // optional: only the dashboard reads it
 )
 server.start()                      // suspends until bound; throws AgentBindException otherwise
+ConnectionWatcher(registry, radio, scope).start()
 println("ws://127.0.0.1:${server.resolvedPort}/agent")
 ```
+
+Leave out the `ConnectionWatcher` and a peripheral that drops on its own is never reported: the
+watcher is what turns `connectionDrops()` (and a failed liveness poll) into the client's
+`ConnectionState` event and the lease's release grace. Stop with `server.stop()` and then cancel
+`scope`.
+
+`PeripheralRegistry`'s grace windows default to the stock agent's: 10 seconds after a BLE drop and
+2 minutes after a client's socket closes (see [Peripheral ownership](#peripheral-ownership)).
+The second suits flaky networks and one-process-per-command clients. The client SDK picks a new
+identity per process, so a restarted app is a new client and waits that long for a device its
+previous process held; pass a shorter `transportGrace` when clients restart often and the
+network does not drop.
 
 Clients connect with the ordinary client SDK, and everything above the radio seam — leases, the
 handshake's capability set, handle translation, write policy, the status contract — behaves as it
@@ -126,11 +145,20 @@ does in the bundled agents. Rules for a backend:
   `SimulatedBleBackend` does with `IdentifierFormat.STRING`), or `HandleTranslator` will skip the
   rewrite a client needs.
 - **Report unsolicited drops on `connectionDrops()`**, not explicit disconnects.
+- **Answer `isConnected` from your own state.** The watcher reads it every second and takes one
+  `false` for a leased device as a drop; override `checkLiveness` too if you can probe a link that
+  may have died without telling you.
+- **Expect concurrent calls.** Each command runs in its own coroutine, and several clients and
+  subscriptions run at once, so ops reach the backend from more than one thread. Only writes to
+  one device keep their order. If what you drive is single-threaded, confine the calls yourself.
+
+The server never takes over the host process: on Kotlin/Native, Ktor installs SIGINT and SIGTERM
+handlers when it starts, and the server puts the host's own handlers back.
 
 Two things the stock agent reads from the platform are constructor hooks here, because the module
-has no platform code of its own: `lanAddress` (names a wildcard-bound agent in the dashboard's
-pairings; default none) and `pairingQrSvg` (the dashboard's QR image; default none, the link is
-still shown). `:agent` passes its own implementations of both.
+does not look up network interfaces or draw QR codes itself: `lanAddress` (names a wildcard-bound
+agent in the dashboard's pairings; default none) and `pairingQrSvg` (the dashboard's QR image;
+default none, the link is still shown). `:agent` passes its own implementations of both.
 
 Declarations marked `@InternalRemoteBleAgentApi` are public only so `:agent` can reach them across
 the module boundary. They are not a supported API and may change in any release.
@@ -467,7 +495,7 @@ interface BleBackend {
     val handleFormat: IdentifierFormat   // the format THIS backend mints handles in; defaults to
                                          // the host radio's. A backend whose handles do not come
                                          // from the radio must override it — see below.
-    fun isConnected(device: DeviceHandle): Boolean   // polled by ConnectionWatcher; default false
+    fun isConnected(device: DeviceHandle): Boolean   // polled by ConnectionWatcher; no default
     suspend fun checkLiveness(device: DeviceHandle): Boolean   // active probe; default delegates to isConnected
     suspend fun discover(device: DeviceHandle): List<ServiceNode>
     suspend fun read(device: DeviceHandle, char: CharRef): ByteArray

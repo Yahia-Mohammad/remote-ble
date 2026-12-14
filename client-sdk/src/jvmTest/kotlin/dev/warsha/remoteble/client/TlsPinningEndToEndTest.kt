@@ -6,6 +6,7 @@ import dev.warsha.remoteble.agent.AgentTlsIdentity
 import dev.warsha.remoteble.agent.AgentWebSocketServer
 import dev.warsha.remoteble.agent.BleAgentBackend
 import dev.warsha.remoteble.agent.ClientCredentials
+import dev.warsha.remoteble.agent.FakeAgentBackend
 import dev.warsha.remoteble.agent.InternalRemoteBleAgentApi
 import dev.warsha.remoteble.agent.JsseTlsFront
 import dev.warsha.remoteble.agent.TlsFront
@@ -93,6 +94,7 @@ class TlsPinningEndToEndTest {
         monitor = monitor,
         operatorToken = operatorToken,
         tls = JsseTlsFront(id),
+        backend = FakeAgentBackend(),
     ).also { servers += it }.startAndAwaitReady()
 
     private fun pinnedTransport(port: Int, pin: AgentFingerprint, reconnect: ReconnectPolicy = ReconnectPolicy()) =
@@ -118,7 +120,7 @@ class TlsPinningEndToEndTest {
 
     @Test
     fun aPairingUriConnectsPinnedWithItsTokenAndAnotherIdentityIsRefused() = runBlocking<Unit> {
-        val server = AgentWebSocketServer(port = 0, authToken = "pairing-token", tls = JsseTlsFront(identity))
+        val server = AgentWebSocketServer(port = 0, authToken = "pairing-token", tls = JsseTlsFront(identity), backend = FakeAgentBackend())
             .also { servers += it }.startAndAwaitReady()
         fun transportFor(pairing: AgentPairing) =
             WebSocketAgentTransport(pairing.url, scope, pairingWebSocketHttpClient(pairing).also { clients += it }, authToken = { pairing.token })
@@ -208,7 +210,7 @@ class TlsPinningEndToEndTest {
 
             server.stop()
             withTimeout(10.seconds) { session.transportState.first { it == TransportState.DISCONNECTED } }
-            server = AgentWebSocketServer(port, tls = JsseTlsFront(identity)).also { servers += it }.startAndAwaitReady()
+            server = AgentWebSocketServer(port, tls = JsseTlsFront(identity), backend = FakeAgentBackend()).also { servers += it }.startAndAwaitReady()
             withTimeout(15.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
 
             while (received.tryReceive().isSuccess) { /* drop the pre-restart backlog */ }
@@ -289,7 +291,7 @@ class TlsPinningEndToEndTest {
                     delay(1.seconds)
                 }
         }
-        val server = AgentWebSocketServer(port = 0, monitor = monitor, tls = slowToReturn).also { servers += it }
+        val server = AgentWebSocketServer(port = 0, monitor = monitor, tls = slowToReturn, backend = FakeAgentBackend()).also { servers += it }
         val starting = scope.launch { server.start() }
 
         rawTlsSocket("127.0.0.1", withTimeout(10.seconds) { listening.await() }).use { socket ->
@@ -330,6 +332,7 @@ class TlsPinningEndToEndTest {
             tls = JsseTlsFront(identity),
             // The stock agent's renderer, as its Koin module passes it: the server draws no QR alone.
             pairingQrSvg = ::qrSvg,
+            backend = FakeAgentBackend(),
         ).also { servers += it }.startAndAwaitReady()
         val basic = "Basic " + Base64.getEncoder().encodeToString("operator:operator-secret".toByteArray())
 

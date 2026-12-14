@@ -35,7 +35,8 @@ fake/stub BLE backends:
 ./gradlew build                 # everything: all klibs compile + full JVM test suite
 ./gradlew :protocol:jvmTest     # wire-codec round-trip + compatibility tests
 ./gradlew :client-sdk:jvmTest   # session, transport, reconnection, Kable adapters
-./gradlew :agent:jvmTest        # agent Koin graph, op handling
+./gradlew :agent-core:jvmTest   # op handling, leases, server, scan arbitration
+./gradlew :agent:jvmTest        # agent Koin graph, Kable backend, TLS fronts
 ```
 
 iOS *unit tests* aren't run in CI (they need a full Xcode toolchain, not just

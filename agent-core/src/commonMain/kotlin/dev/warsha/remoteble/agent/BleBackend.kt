@@ -150,8 +150,12 @@ interface BleBackend {
     suspend fun setConnParams(device: DeviceHandle, profile: ConnProfile, hint: ConnParamHint?): Unit =
         bleError(ErrorKind.UNSUPPORTED, message = "connection parameters not supported")
 
-    /** Checks if the peripheral is currently connected. */
-    fun isConnected(device: DeviceHandle): Boolean = false
+    /**
+     * Whether [device] is connected right now, from the backend's own cached state. No default: a
+     * [ConnectionWatcher] polls this every tick and treats one `false` for a leased, connected device
+     * as a drop, so a backend that did not answer would lose every connection within a second.
+     */
+    fun isConnected(device: DeviceHandle): Boolean
 
     /**
      * An active liveness probe beyond [isConnected]'s cached state: attempts a real round-trip

@@ -1,6 +1,7 @@
 package dev.warsha.remoteble.client
 
 import dev.warsha.remoteble.agent.AgentWebSocketServer
+import dev.warsha.remoteble.agent.FakeAgentBackend
 import dev.warsha.remoteble.protocol.CLIENT_ID_HEADER
 import dev.warsha.remoteble.protocol.CborProtocolCodec
 import dev.warsha.remoteble.protocol.ClientHello
@@ -126,7 +127,7 @@ class RapidSessionChurnTest {
     fun everyShortSessionCompletesItsHandshake() = runBlocking {
         // Port 0, not a probed one: this harness churns sockets as fast as it can, which is the
         // worst place to leave a window between choosing a port and binding it.
-        val server = AgentWebSocketServer(port = 0).also { it.startAndAwaitReady() }
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         val codec = CborProtocolCodec()
         try {

@@ -45,6 +45,7 @@ class DashboardPairingQrTest {
             operatorToken = "operator-secret",
             monitor = AgentMonitor(),
             pairingQrSvg = pairingQrSvg,
+            backend = FakeAgentBackend(),
         ).also { servers += it; it.start() }
 
     private fun pairingBody(server: AgentWebSocketServer): String {

@@ -7,7 +7,7 @@ package dev.warsha.remoteble.agent
  * `pairing_host` makes the same choice.
  *
  * [lan] is supplied by the host process: reading the LAN address is platform work (an Android
- * `Context`, `getifaddrs` on Apple), and this module has no platform code of its own.
+ * `Context`, `getifaddrs` on Apple) that this module leaves to its host.
  */
 @InternalRemoteBleAgentApi
 fun pairingHost(bindHost: String, lan: () -> String?): String? =

@@ -22,7 +22,7 @@ class AgentWebSocketServerBindTest {
         ServerSocket().use { squatter ->
             squatter.bind(InetSocketAddress("127.0.0.1", 0))
             val port = squatter.localPort
-            val server = AgentWebSocketServer(port = port, host = "127.0.0.1")
+            val server = AgentWebSocketServer(port = port, host = "127.0.0.1", backend = FakeAgentBackend())
 
             val failure = assertFailsWith<AgentBindException> { server.start() }
 
@@ -42,11 +42,11 @@ class AgentWebSocketServerBindTest {
         // is harmless either way. It proved nothing and has been replaced.
         ServerSocket().use { squatter ->
             squatter.bind(InetSocketAddress("127.0.0.1", 0))
-            val doomed = AgentWebSocketServer(port = squatter.localPort, host = "127.0.0.1")
+            val doomed = AgentWebSocketServer(port = squatter.localPort, host = "127.0.0.1", backend = FakeAgentBackend())
             assertFailsWith<AgentBindException> { doomed.start() }
             doomed.stop() // the runner's teardown calls this unconditionally; it must not throw
         }
-        val server = AgentWebSocketServer(port = 0, host = "127.0.0.1")
+        val server = AgentWebSocketServer(port = 0, host = "127.0.0.1", backend = FakeAgentBackend())
         try {
             server.start()
             java.net.Socket().use { it.connect(InetSocketAddress("127.0.0.1", server.resolvedPort), 500) }
@@ -57,7 +57,7 @@ class AgentWebSocketServerBindTest {
 
     @Test
     fun startSucceedsAndIsListeningWhenItReturns() = runBlocking {
-        val server = AgentWebSocketServer(port = 0, host = "127.0.0.1")
+        val server = AgentWebSocketServer(port = 0, host = "127.0.0.1", backend = FakeAgentBackend())
         try {
             server.start()
             // The point of suspending: by the time start() returns the socket is genuinely
@@ -75,7 +75,7 @@ class AgentWebSocketServerBindTest {
         // first (ServerSocket(0), note the port, close, bind it) can lose that port to anything on
         // the host — including this process's own outbound sockets, which the OS draws from the
         // same ephemeral range — and the bind then fails with AgentBindException.
-        val server = AgentWebSocketServer(port = 0, host = "127.0.0.1")
+        val server = AgentWebSocketServer(port = 0, host = "127.0.0.1", backend = FakeAgentBackend())
         assertEquals(0, server.resolvedPort, "before start it must report what was asked for")
         try {
             server.start()
@@ -93,11 +93,11 @@ class AgentWebSocketServerBindTest {
         // The Stop -> Start sequence from Rig B case 4, now asserted at the server level: if stop()
         // did not truly release the socket, this second start() would raise AgentBindException
         // instead of hanging or aborting.
-        val first = AgentWebSocketServer(port = 0, host = "127.0.0.1")
+        val first = AgentWebSocketServer(port = 0, host = "127.0.0.1", backend = FakeAgentBackend())
         first.start()
         val port = first.resolvedPort // the port under test is the one stop() must release
         first.stop()
-        val second = AgentWebSocketServer(port = port, host = "127.0.0.1")
+        val second = AgentWebSocketServer(port = port, host = "127.0.0.1", backend = FakeAgentBackend())
         try {
             second.start()
         } finally {

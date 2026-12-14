@@ -122,6 +122,8 @@ class ScanConcurrencyWebSocketTest {
         override suspend fun unpair(device: DeviceHandle) = Unit
         override suspend fun requestConnectionPriority(device: DeviceHandle, priority: ConnPriority) = Unit
         override suspend fun setConnParams(device: DeviceHandle, profile: ConnProfile, hint: ConnParamHint?) = Unit
+        // Only a ConnectionWatcher reads this, and these tests run none.
+        override fun isConnected(device: DeviceHandle) = false
     }
 
     private data class RunningAgent(

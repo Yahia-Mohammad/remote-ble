@@ -395,8 +395,8 @@ to be found on the platform with the tightest constraint.
 
 The client SDK and the agent(s) live in one repository, even though only `:protocol`, `:log`,
 `:client-sdk` and `:agent-core` are published to Maven Central and the runnable agent is
-distributed separately (as prebuilt binaries — see below). This was reconsidered against splitting the agent into its own
-repo and deliberately kept as a monorepo.
+distributed separately (as prebuilt binaries — see below). This was reconsidered against
+splitting the agent into its own repo and deliberately kept as a monorepo.
 
 **The two are already decoupled at the code level**, so a monorepo costs almost nothing:
 

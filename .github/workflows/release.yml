@@ -3,7 +3,7 @@ name: Release
 # Publish :protocol + :log + :client-sdk + :agent-core to Maven Central. This is MANUAL (workflow_dispatch) on purpose:
 # most releases (0.8.1 / 0.8.2 / 0.8.3 / 0.9.0 …) ship agent binaries to GitHub Releases via
 # agent-artifacts.yml but are NOT published to Central — that conserves the monthly Central file
-# quota (272 files/release, 1,000/month). Only deliberate milestone publishes (next up: 0.10.0) run
+# quota (1,000 files/month; each published module is 34 files before signatures and checksums). Only deliberate milestone publishes (next up: 0.10.0) run
 # this workflow, consolidating the accumulated SDK changes into one Central spend.
 #
 # To publish: Actions → Release → Run workflow, supply the version tag (e.g. `v0.10.0`). The tag must

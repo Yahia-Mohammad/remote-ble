@@ -41,6 +41,9 @@ class StubBleBackend(
 
     override suspend fun connect(device: DeviceHandle) {}
     override suspend fun disconnect(device: DeviceHandle) {}
+
+    // Only a ConnectionWatcher reads this, and these tests run none.
+    override fun isConnected(device: DeviceHandle): Boolean = false
     override suspend fun discover(device: DeviceHandle): List<ServiceNode> = listOf(
         ServiceNode(
             uuid = "0000180d-0000-1000-8000-00805f9b34fb",

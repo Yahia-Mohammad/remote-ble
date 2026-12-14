@@ -47,7 +47,8 @@ class ClientCredentials private constructor(private val byName: Map<String, Stri
      * order, or one without a token when the agent needs none. What `--print-pairing` prints and the
      * dashboard shows.
      */
-    internal fun pairings(host: String, port: Int, fingerprint: AgentFingerprint?): List<Pair<String?, AgentPairing>> {
+    @InternalRemoteBleAgentApi
+    fun pairings(host: String, port: Int, fingerprint: AgentFingerprint?): List<Pair<String?, AgentPairing>> {
         if (byName.isEmpty()) return listOf(null to AgentPairing(host, port, null, fingerprint))
         val live = synchronized(lock) { byName.filterKeys { it !in revoked } }
         val default = live[DEFAULT_PRINCIPAL]?.let { null to it }

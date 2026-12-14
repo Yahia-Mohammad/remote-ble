@@ -23,6 +23,8 @@ import dev.warsha.remoteble.protocol.DeviceHandle
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import dev.warsha.remoteble.agent.TlsFront
+import dev.warsha.remoteble.agent.lanIPv4Address
+import dev.warsha.remoteble.agent.qrSvg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.koin.core.module.Module
@@ -172,6 +174,8 @@ fun agentModule(config: AgentConfig): Module = module {
             registry = get(),
             strictMode = get(),
             tls = config.tlsFront,
+            lanAddress = ::lanIPv4Address,
+            pairingQrSvg = ::qrSvg,
         )
     }
 }

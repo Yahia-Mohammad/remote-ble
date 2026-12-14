@@ -393,9 +393,9 @@ to be found on the platform with the tightest constraint.
 
 ## Monorepo: SDK and agent share one repository
 
-The client SDK and the agent(s) live in one repository, even though only `:protocol` and
-`:client-sdk` are published to Maven Central and the agent is distributed separately (as
-prebuilt binaries — see below). This was reconsidered against splitting the agent into its own
+The client SDK and the agent(s) live in one repository, even though only `:protocol`, `:log`,
+`:client-sdk` and `:agent-core` are published to Maven Central and the runnable agent is
+distributed separately (as prebuilt binaries — see below). This was reconsidered against splitting the agent into its own
 repo and deliberately kept as a monorepo.
 
 **The two are already decoupled at the code level**, so a monorepo costs almost nothing:
@@ -426,6 +426,16 @@ clone the whole repo to run an agent" is solved by *shipping the agent as a rele
 (JVM fat JAR, `agent-rs` native binaries, on-device APK via GitHub Releases), which removes the
 clone-and-build step entirely without touching repo structure. That release workflow and its current
 gates are tracked in [`proposals/0.10.0-scope.md`](proposals/0.10.0-scope.md).
+
+**Publishing the radio-independent half (`:agent-core`).** Running an agent and *embedding* one are
+different needs. Binaries serve the first. The second — a test harness, a simulator or a
+non-Kable BLE stack that wants to answer the protocol itself — needs the server, the op handler and
+the lease, translation and policy machinery as a library, without inheriting Kable, Koin and
+Compose. So that half is its own module and is published, and it builds for macOS as well. The
+split is along the existing `BleBackend` seam, so nothing about how the bundled agents behave
+changes. Embedding it is cheaper than reimplementing protocol v1 from the conformance spec, as the
+Rust agent did, and keeps one Kotlin implementation of it. The cost is a module's worth of Central
+files per release.
 
 ## Kable builder options: set only what the platform reads back
 

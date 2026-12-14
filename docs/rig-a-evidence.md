@@ -418,7 +418,7 @@ written in [validation-plan.md](validation-plan.md) ("the client rescans rather 
 resuming"), and investigating why is the useful part of this result:
 
 **Why: this rig cannot exercise real identifier rewriting at all, on any client.**
-[`HandleTranslator.needsRewrite`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/HandleTranslator.kt#L127)
+[`HandleTranslator.needsRewrite`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/HandleTranslator.kt#L127)
 only synthesizes a client-side handle when the client's format is `UUID` or `MAC_ADDRESS` **and**
 differs from the agent's native format. `IdentifierFormat.STRING` (Android) is *never* rewritten —
 a string can already hold any native format losslessly — so the `fmt=STRING` connection above was

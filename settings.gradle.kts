@@ -18,6 +18,9 @@ dependencyResolutionManagement {
 include(
     ":protocol",
     ":client-sdk",
+    // The radio-independent agent: protocol server, leases and policy over any BleBackend. Published,
+    // so another process can host a RemoteBLE endpoint over its own backend.
+    ":agent-core",
     ":agent",
     ":log",
     // Live E2E runner: drives the client SDK against a running :agent over WebSocket, exercising

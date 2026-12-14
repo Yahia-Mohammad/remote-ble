@@ -167,7 +167,8 @@ in isolation.
 | [`:log`](../log) | Shared logging facade: `Logger` (global object), `LogLevel`, `LogSink`, platform sinks, `bytesPreview`, `RateLimitedLog`. Zero external deps. | Maven Central (`dev.warsha.remoteble:log`) | JVM, Android, iOS, macOS |
 | [`:protocol`](../protocol) | The wire contract + CBOR/JSON codec, the agent identity (`AgentFingerprint`) and the pairing URI (`AgentPairing`). Pure data, **no BLE, no network**. | kotlinx-serialization only | JVM, Android, iOS, macOS |
 | [`:client-sdk`](../client-sdk) | Transport, session, GATT/scan ops, Kable adapters, pinned `wss://` clients. | `:protocol`, `:log`, coroutines, Ktor client, Kable | JVM, Android, iOS, macOS |
-| [`:agent`](../agent) | The remote Bluetooth agent: WebSocket server, op handler, radio engine, TLS fronts with a pinned identity, + a Compose Multiplatform status UI on mobile. | `:protocol`, `:log`, coroutines, Ktor server, Kable, Compose Multiplatform, `qrcode-kotlin` | JVM, Android, iOS |
+| [`:agent-core`](../agent-core) | The radio-independent agent: WebSocket server, op handler, leases, handle translation, write policy, scan arbitration, dashboard, and the `BleBackend` seam (plus the profile-driven `SimulatedBleBackend`). Published, so another process can host a RemoteBLE endpoint over its own backend. | `:protocol`, `:log`, coroutines, Ktor server | JVM, Android, iOS, macOS |
+| [`:agent`](../agent) | The runnable agent on top of `:agent-core`: the Kable radio engine, TLS fronts with a pinned identity, the CLI, and a Compose Multiplatform status UI on mobile. | `:agent-core`, `:protocol`, `:log`, coroutines, Ktor server, Kable, Koin, Compose Multiplatform, `qrcode-kotlin` | JVM, Android, iOS |
 | [`agent-rs`](../agent-rs) | Native cross-platform Bluetooth agent. Standalone CLI agent, same CBOR wire contract (interop-tested), TLS through `rustls`. Run: `run-agent-rs.sh`. | tokio, tokio-tungstenite, tokio-rustls (`ring`), rcgen, btleplug, serde/ciborium, tracing | macOS, Linux |
 
 `:protocol` is the shared contract both sides compile against. `:client-sdk` and
@@ -219,9 +220,9 @@ Each layer depends only on the interface of the layer beneath it:
 - **Layer 3 (Kable adapters)** wraps Layer 2½ in Kable's `Peripheral` / `Scanner`
   interfaces so app code is identical local vs remote.
 
-The agent mirrors this: [`AgentWebSocketServer`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt)
-is the network seam, [`BleAgent`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)
-is the protocol op handler, and [`BleBackend`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt)
+The agent mirrors this: [`AgentWebSocketServer`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt)
+is the network seam, [`BleAgent`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)
+is the protocol op handler, and [`BleBackend`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt)
 is the radio seam (real [`EngineBleBackend`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/EngineBleBackend.kt)
 or a fake) — all `commonMain`, shared unchanged across the agent's JVM/Android/iOS targets
 (see [agent.md](agent.md#android--ios-a-phone-as-the-agent)).

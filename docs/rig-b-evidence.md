@@ -66,7 +66,7 @@ That is the bearer gate working over a real network, not loopback.
 The plan asks to confirm "its dashboard/`/api/state` is reachable". Both return **404**, because
 `dashboardRoutes` is registered only when *both* `statusMonitor` **and** `operatorCredentials` are
 non-null
-([AgentWebSocketServer.kt](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt)),
+([AgentWebSocketServer.kt](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt)),
 and no mobile entry point supplies an operator token. The desktop agent logs the same
 `status dashboard disabled: configure a separate operator credential` warning when run without one.
 

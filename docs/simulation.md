@@ -70,7 +70,7 @@ deliberately stops rewriting so a format mismatch surfaces on the client instead
 over — against a simulated agent that means the profile `id` reaches a client that cannot parse it.
 
 The last row is the pre-existing stubbed `BLUEZ_JSON` synthesizer described in
-[`HandleTranslator`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/HandleTranslator.kt),
+[`HandleTranslator`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/HandleTranslator.kt),
 not something simulation-specific; it applies to a real cross-platform agent the same way.
 
 So don't hard-code a profile `id` on the client side — the portable identity is `.handle`
@@ -100,5 +100,5 @@ There is no scripting language, record/replay, or Rust profile interpreter as of
 
 The profile parser rejects unknown fields, duplicate handles/services/characteristics, invalid UUIDs
 or hex, unsupported property combinations, unsafe cardinalities, and excessive schedules. See
-[`SimulationProfile.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulationProfile.kt)
+[`SimulationProfile.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulationProfile.kt)
 for the executable contract.

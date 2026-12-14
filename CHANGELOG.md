@@ -18,6 +18,26 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+### Added
+
+- **`agent-core`: the agent as a library.** The radio-independent half of the agent — the WebSocket
+  server, the op handler, leases, handle translation, write policy, scan arbitration, the status
+  dashboard, `SimulatedBleBackend` and the `BleBackend` seam — is now its own module, published as
+  `dev.warsha.remoteble:agent-core`. It has no Kable, Koin or UI dependency and also targets
+  `macosArm64`, so another process can host a RemoteBLE endpoint over a `BleBackend` of its own.
+  See [Embedding the agent](docs/agent.md#embedding-the-agent--agent-core).
+- **`bleError` is public**, so a backend outside the agent fails ops the way the bundled ones do.
+- **`AgentWebSocketServer` takes `lanAddress` and `pairingQrSvg`.** Both were read from the platform
+  inside the server; `agent-core` has no platform code, so the host supplies them. The stock agents
+  pass the same implementations as before.
+
+### Changed
+
+- **`:agent` builds on `:agent-core`.** Its behaviour, binaries and command line are unchanged. The
+  classes that moved keep their package, `dev.warsha.remoteble.agent`. A few declarations `:agent`
+  needs across the module boundary are public but marked `@InternalRemoteBleAgentApi`; they are not
+  a supported API.
+
 ## [0.15.1] - 2026-11-02
 
 > A patch release for both agents: a quick reconnect is no longer refused as a duplicate session,

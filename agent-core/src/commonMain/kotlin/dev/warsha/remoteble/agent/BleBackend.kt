@@ -165,8 +165,11 @@ interface BleBackend {
     suspend fun checkLiveness(device: DeviceHandle): Boolean = isConnected(device)
 }
 
-/** Convenience for backends to fail an op with a specific [ErrorKind]. */
-internal fun bleError(
+/**
+ * Fails an op with a specific [ErrorKind]: throws the [AgentException] that [BleAgent] turns into
+ * `OpResult.Err`. Public so a backend outside this module reports failures the way the bundled ones do.
+ */
+fun bleError(
     kind: ErrorKind,
     gattStatus: Int? = null,
     message: String? = null,

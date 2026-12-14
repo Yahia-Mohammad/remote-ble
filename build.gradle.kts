@@ -29,6 +29,7 @@ dependencies {
     kover(project(":protocol"))
     kover(project(":log"))
     kover(project(":client-sdk"))
+    kover(project(":agent-core"))
     kover(project(":agent"))
 }
 
@@ -87,6 +88,8 @@ tasks.register("conformanceTest") {
     group = "verification"
     description = "Runs Kotlin's 0.9.1/0.10.0 release-conformance adapters."
     dependsOn(
+        ":agent-core:jvmTest",
+        ":agent-core:testAndroidHostTest",
         ":agent:jvmTest",
         ":agent:testAndroidHostTest",
         ":client-sdk:jvmTest",

@@ -43,7 +43,7 @@ work on both agents. See [the parity finding](#the-parity-finding-agent-rs-alrea
 Full write-up in gap 21; the short form:
 
 `MAX_ACTIVE_SCANS = 16` is enforced **per client**
-([`BleAgent.kt`](../../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)),
+([`BleAgent.kt`](../../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)),
 so this is reachable by **one ordinary app** holding two `RemoteScanner`s — one filtered for
 heart-rate monitors, one for thermometers. Both drive Kable `Scanner`s inside the agent, and on
 Apple every Kable `Scanner` shares the process-wide `CentralManager.Default`. A `CBCentralManager`
@@ -136,7 +136,7 @@ So: OR across list entries, AND within one entry, an empty list and an empty `Sc
 match all, exact name comparison, canonical UUID comparison.
 
 **Two defects had to be fixed before a shared matcher could be lifted**, both in
-[`SimulatedBleBackend`](../../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulatedBleBackend.kt).
+[`SimulatedBleBackend`](../../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulatedBleBackend.kt).
 **Both are now fixed** (verified 2026-08-03):
 
 1. `matches` used `filters.all { … }` — AND across the list, contradicting the documented and
@@ -310,7 +310,7 @@ to the connection's negotiated capability set, so it cannot choose between `SCAN
 `AGENT_BUSY`.
 
 The seam already exists:
-[`BleAgent.startScan`](../../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)
+[`BleAgent.startScan`](../../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)
 performs mutex-guarded admission for today's connection-local cap, starts the job `LAZY`, and
 implements same-key replacement via `previous?.cancel()`. That location remains the command-path
 seam, but cap ownership moves into the agent-lifetime coordinator so reconnecting cannot acquire a
@@ -355,7 +355,7 @@ scan has rebound, and would otherwise tear down its replacement. `LEASE-DUPLICAT
 live sockets for one client key; it does not order these. The registry already solves the analogous
 problem the same way — `Lease(owner, connected, graceJob)` with cancellable grace jobs and
 lease-object identity
-([`PeripheralRegistry.kt`](../../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/PeripheralRegistry.kt)) —
+([`PeripheralRegistry.kt`](../../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/PeripheralRegistry.kt)) —
 so scans should follow it rather than invent a second scheme.
 
 Lifecycle rules, all generation-guarded:
@@ -406,7 +406,7 @@ A failed rebind leaves the previous definition running.
 ### Identity aggregation moves ahead of matching
 
 The Kotlin agent coalesces name and service UUIDs *after* the backend, per scan
-([BleAgent.kt](../../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)),
+([BleAgent.kt](../../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)),
 because repeated packets from one device routinely carry only an RSSI refresh. Filtering below that
 point would discard a sparse update for a service-filtered subscriber even after an earlier packet
 established that device's service UUID. The pipeline must be:

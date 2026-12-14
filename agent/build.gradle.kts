@@ -60,7 +60,13 @@ kotlin {
     }
 
     sourceSets {
+        all {
+            languageSettings.optIn("dev.warsha.remoteble.agent.InternalRemoteBleAgentApi")
+        }
         commonMain.dependencies {
+            // The protocol server, leases and policy; this module adds the Kable radio backend and
+            // the CLI and phone composition roots on top.
+            api(project(":agent-core"))
             api(project(":protocol"))
             implementation(project(":log"))
             implementation(libs.kotlinx.coroutines.core)

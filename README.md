@@ -113,13 +113,17 @@ The client SDK is published to **Maven Central** as `dev.warsha.remoteble:client
 ```kotlin
 // build.gradle.kts — commonMain for a KMP app, or a JVM/Android source set
 dependencies {
-    implementation("dev.warsha.remoteble:client-sdk:0.15.1")
+    implementation("dev.warsha.remoteble:client-sdk:0.16.0")
 }
 ```
 
 > The snippet tracks the current release line. The **Maven Central badge at the top of this
 > README shows the version actually resolvable right now** — if you're reading between a version
 > bump and its Central publish, use that number.
+
+To host an agent rather than talk to one, depend on `dev.warsha.remoteble:agent-core` at the same
+version (JVM, Android, iOS, macOS) and implement its `BleBackend`; see
+[Embedding the agent](docs/agent.md#embedding-the-agent--agent-core).
 
 Upgrading? Read the concise [0.14.0 migration guide](docs/migrate-to-0.14.0.md) — the wire protocol
 and the SDK's existing API are unchanged, but an agent on a LAN address now refuses cleartext unless
@@ -428,7 +432,7 @@ The full op-set live runner is `:e2e-runner:jvmRun` (needs a phone peripheral).
 ## Status
 
 0.10.0 shipped on 2026-08-04, 0.11.0 on 2026-08-10, 0.12.0 on 2026-08-18 and 0.13.0 on 2026-09-29,
-each with a tag, GitHub Release, GHCR image and Maven Central. **0.15.1 is the current line.** App logic written purely against Kable's `Peripheral`/`Scanner` API runs
+each with a tag, GitHub Release, GHCR image and Maven Central. **0.16.0 is the current line.** App logic written purely against Kable's `Peripheral`/`Scanner` API runs
 unchanged against a `RemotePeripheral` talking to an agent over WebSocket — connect, discover,
 read, write, observe (notify), scan, and reconnect. (The radio-less simulated agent proves the
 complete socket path in automated tests; capabilities are listed under [Features](#features) above.)
@@ -439,9 +443,15 @@ found, are in [`docs/`](docs/). One boundary is worth stating plainly rather tha
 detail: the container was validated on **one amd64 Linux host**, so arm64, AppArmor,
 SELinux-enforcing and rootless Podman are *not* covered, and the image is labelled accordingly.
 
-0.15.1 fixes a quick reconnect being refused as a duplicate session, in both agents, and updates
-the Rust agent's TLS and runtime dependencies for security advisories. Nothing else changes; see
-the [changelog](CHANGELOG.md).
+0.16.0 publishes the agent's radio-independent half as `agent-core`, for hosting a RemoteBLE
+endpoint over a `BleBackend` of your own (see
+[Embedding the agent](docs/agent.md#embedding-the-agent--agent-core)), and patches the Rust agent
+for three `serde_json` advisories. The client SDK and the wire protocol are unchanged; see the
+[changelog](CHANGELOG.md).
+
+0.15.1 fixed a quick reconnect being refused as a duplicate session, in both agents, and updated
+the Rust agent's TLS and runtime dependencies for security advisories. It shipped as a GitHub
+Release only; Maven Central went from 0.15.0 to 0.16.0.
 
 0.15.0 forwards more of each advertisement: service data, Tx power, connectability and the
 platform's remembered name reach a client through the new `scan.fields` capability, and Kotlin

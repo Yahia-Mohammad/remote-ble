@@ -1,6 +1,8 @@
 package dev.warsha.remoteble.androidclient
 
 import android.Manifest
+import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -14,7 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.lifecycle.ViewModel
+import dev.warsha.remoteble.androidclient.model.EndpointStore
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 
 /**
@@ -87,12 +90,27 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Thin [ViewModel] wrapper so [RemoteBleController] stays platform-agnostic (see its doc). */
-class AndroidRemoteBleViewModel : ViewModel() {
-    val controller = RemoteBleController(viewModelScope)
+class AndroidRemoteBleViewModel(application: Application) : AndroidViewModel(application) {
+    val controller = RemoteBleController(viewModelScope, endpoints = PreferencesEndpointStore(application))
     val localNetworkGranted = mutableStateOf(true)
 
     override fun onCleared() {
         controller.close()
         super.onCleared()
+    }
+}
+
+/** The last agent address, in the app's private preferences. */
+private class PreferencesEndpointStore(context: Context) : EndpointStore {
+    private val preferences = context.getSharedPreferences("agent-endpoint", Context.MODE_PRIVATE)
+
+    override fun load(): String? = preferences.getString(KEY, null)
+
+    override fun save(url: String) {
+        preferences.edit().putString(KEY, url).apply()
+    }
+
+    private companion object {
+        const val KEY = "url"
     }
 }

@@ -24,6 +24,8 @@ android-minCompile = "36"
 netty = "4.1.138.Final"
 # Build tooling only (AGP, lint, KGP publishing validation); pinned in the root build script.
 bouncycastle = "1.86"
+# Build tooling only: Kover's HTML coverage report renders with FreeMarker; pinned in the root build script.
+freemarker = "2.3.35"
 
 # Publishing to Maven Central (Central Portal) for :protocol + :client-sdk.
 vanniktech-publish = "0.37.0"

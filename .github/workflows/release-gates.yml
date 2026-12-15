@@ -351,6 +351,12 @@ jobs:
         uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high
+          # GitHub submits each commit's dependency snapshot in its own workflow, which takes up to
+          # ~2.5 minutes and starts with this job. Compared too early, the base has no snapshot,
+          # every build-classpath dependency reads as added by the PR, and any old build-tool
+          # advisory fails the gate. Wait for both snapshots instead; 120 s (the default) is short.
+          retry-on-snapshot-warnings: true
+          retry-on-snapshot-warnings-timeout: 600
       - name: Note why this gate is skipped
         if: github.event.repository.private
         run: |

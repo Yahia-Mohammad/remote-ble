@@ -174,12 +174,11 @@ suites execute natively on an Apple target on every push.
 
 ## The test suite
 
-**Counts as of 2026-11-02 (0.15.1):** `:protocol` 68 (run on the JVM, the iOS simulator and
-macOS), `:log` 14, `:agent` 248 on the JVM and 200 as Android host tests (largely the same
-`commonTest`), `:client-sdk` 124 on the JVM, 8 Android host and 6 on Apple, `:client-ui` 34 Android
-host; `agent-rs` 219. Since the `:agent-core` split the agent's share divides as `:agent-core` 191 on
-the JVM, 178 as Android host tests and 181 on macOS, and `:agent` 59 on the JVM and 22 as host
-tests. The tables name the main suites; the end-to-end tests stand up a real agent
+**Counts as of 2026-12-15 (0.16.0):** `:protocol` 68 (run on the JVM, the iOS simulator and
+macOS), `:log` 14, `:agent-core` 191 on the JVM, 178 as Android host tests and 181 on macOS and the
+iOS simulator (largely the same `commonTest`), `:agent` 59 on the JVM and 22 as Android host tests,
+`:client-sdk` 124 on the JVM, 8 Android host and 6 on Apple, `:client-ui` 34 Android host;
+`agent-rs` 219. The tables name the main suites; the end-to-end tests stand up a real agent
 via the test-only `:client-sdk → :agent` dependency.
 
 | Module | Suite | Tests | What it proves |

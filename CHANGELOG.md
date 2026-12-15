@@ -18,6 +18,14 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-15
+
+> A minor release that publishes the agent's radio-independent half as `agent-core`, so another
+> process can serve the RemoteBLE protocol over a `BleBackend` of its own, and patches `agent-rs`
+> for three `serde_json` advisories. The client SDK, its API and the wire protocol (version **1**)
+> are unchanged. 0.15.1 never reached Maven Central, so Central goes from 0.15.0 to 0.16.0; 0.15.1's
+> fixes were agent-only, shipped in its GitHub Release, and are included here.
+
 ### Added
 
 - **`agent-core`: the agent as a library.** The radio-independent half of the agent — the WebSocket
@@ -28,8 +36,8 @@ protocol version: **1**.
   See [Embedding the agent](docs/agent.md#embedding-the-agent--agent-core).
 - **`bleError` is public**, so a backend outside the agent fails ops the way the bundled ones do.
 - **`AgentWebSocketServer` takes `lanAddress` and `pairingQrSvg`.** Both were read from the platform
-  inside the server; `agent-core` leaves both to its host. The stock agents
-  pass the same implementations as before.
+  inside the server; `agent-core` leaves both to its host. The stock agents pass the same
+  implementations as before.
 
 ### Changed
 
@@ -51,12 +59,22 @@ protocol version: **1**.
   stopped ending on either signal. The server now puts the host's handlers back. The JVM agent was
   never affected.
 
+### Security
+
+- **`agent-rs`: `serde_json` 1.0.157.** 1.0.150 is affected by RUSTSEC-2026-0649 (`RawValue` from a
+  map skips JSON validation), RUSTSEC-2026-0650 (parsing a `Value` from untrusted input can
+  overflow the stack) and RUSTSEC-2026-0659 (a `bool` map key can produce a non-UTF-8 error
+  message). No other dependency changes.
+
 ## [0.15.1] - 2026-11-02
 
 > A patch release for both agents: a quick reconnect is no longer refused as a duplicate session,
 > and the Rust agent picks up TLS and runtime security fixes. The client SDK, its API and the wire
-> protocol (version **1**) are unchanged; Maven Central gets 0.15.1 so the SDK and agents keep one
-> version.
+> protocol (version **1**) are unchanged.
+>
+> **Not on Maven Central.** The tag and GitHub Release were published, but the manual Central
+> publish was never run, so Central has 0.15.0 and then 0.16.0. Nothing is lost: 0.15.1 changed
+> only the agents, which ship through the GitHub Release.
 
 ### Fixed
 
@@ -1026,6 +1044,7 @@ protocol version: **1**.
 - A normative, language-agnostic conformance spec
   ([docs/agent-conformance-spec.md](docs/agent-conformance-spec.md)).
 
+[0.16.0]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.16.0
 [0.15.1]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.15.1
 [0.15.0]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.15.0
 [0.14.2]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.14.2

@@ -64,7 +64,15 @@ protocol version: **1**.
 - **`agent-rs`: `serde_json` 1.0.157.** 1.0.150 is affected by RUSTSEC-2026-0649 (`RawValue` from a
   map skips JSON validation), RUSTSEC-2026-0650 (parsing a `Value` from untrusted input can
   overflow the stack) and RUSTSEC-2026-0659 (a `bool` map key can produce a non-UTF-8 error
-  message). No other dependency changes.
+  message). No other Rust dependency changes.
+- **FreeMarker in Kover's coverage report raised to 2.3.35.** Kover's HTML report pulled FreeMarker
+  2.3.32 onto the build classpath through IntelliJ's coverage reporter, inside GHSA-27j2-h3m2-8237
+  (critical, template path traversal). No Kover release moves past it, so the root build script pins
+  it. Build tooling only; no published artifact carries it.
+- **Guava in AGP's tooling raised to 33.7.2-jre.** AGP brought 33.4.0-jre onto the plugin classpath and
+  into every Android module's lint, inside GHSA-xxph-c9ww-hj94 (high, unbounded allocation on
+  deserialization). Build tooling only; no module depends on Guava and no published artifact
+  carries it.
 
 ## [0.15.1] - 2026-11-02
 

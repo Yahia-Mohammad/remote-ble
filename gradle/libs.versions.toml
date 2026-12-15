@@ -26,6 +26,8 @@ netty = "4.1.138.Final"
 bouncycastle = "1.86"
 # Build tooling only: Kover's HTML coverage report renders with FreeMarker; pinned in the root build script.
 freemarker = "2.3.35"
+# Build tooling only (AGP's plugin classpath and every Android module's lint); pinned in the root build script.
+guava = "33.7.2-jre"
 
 # Publishing to Maven Central (Central Portal) for :protocol + :client-sdk.
 vanniktech-publish = "0.37.0"

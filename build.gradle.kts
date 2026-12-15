@@ -12,6 +12,10 @@ buildscript {
                 useVersion(libs.versions.freemarker.get())
                 because("FreeMarker 2.3.34 and below are inside GHSA-27j2-h3m2-8237 (template path traversal)")
             }
+            if (requested.group == "com.google.guava" && requested.name == "guava") {
+                useVersion(libs.versions.guava.get())
+                because("Guava 33.7.1 and below are inside GHSA-xxph-c9ww-hj94 (unbounded deserialization)")
+            }
         }
     }
 }
@@ -76,6 +80,22 @@ fun ResolutionStrategy.patchBouncyCastle(version: String) = eachDependency {
 }
 allprojects {
     configurations.configureEach { resolutionStrategy.patchBouncyCastle(patchedBouncyCastle) }
+}
+
+// Guava takes the same two routes as Bouncy Castle: 33.4.0-jre through AGP onto the plugin classpath
+// (pinned in the buildscript block above) and into every Android module's lint (`androidLintTool`).
+// Both are inside GHSA-xxph-c9ww-hj94, fixed in 33.7.2. No module depends on Guava itself, so
+// raising it everywhere changes no published metadata.
+val patchedGuava = libs.versions.guava.get()
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.google.guava" && requested.name == "guava") {
+                useVersion(patchedGuava)
+                because("Guava 33.7.1 and below are inside GHSA-xxph-c9ww-hj94 (unbounded deserialization)")
+            }
+        }
+    }
 }
 
 // Coordinates come from the tracked root gradle.properties (GROUP / VERSION_NAME) — the same

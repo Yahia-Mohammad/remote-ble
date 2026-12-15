@@ -385,7 +385,7 @@ All 15 published coordinates were verified present on `repo1.maven.org` before t
 | JVM agent fat JAR | `:agent:jvmFatJar` → `agent/build/libs/remoteble-agent-0.10.0-all.jar` | `agent-artifacts.yml` publishes a SHA-256 sidecar; also require `--simulate` smoke and the GitHub Release asset |
 | Rust binaries | `agent-artifacts.yml` Linux amd64/arm64 and Windows jobs | Workflow publishes SHA-256 sidecars; also require `--version` and GitHub Release assets |
 | Rust OCI image | `agent-container.yml` Buildx manifest | amd64/arm64 digest, OCI SBOM/provenance, GHCR tags |
-| Protocol, logging, SDK KMP publications | `publishAndReleaseToMavenCentral` | Central coordinates/POMs for `protocol`, `log`, and `client-sdk`; checksums/signatures |
+| Protocol, logging, SDK and agent-core KMP publications | `publishAndReleaseToMavenCentral` | Central coordinates/POMs for `protocol`, `log`, `client-sdk` and (from 0.16.0) `agent-core`; checksums/signatures |
 | Source SBOM | `release-gates.yml` SBOM job | archived SPDX JSON artifact |
 
 The published SDK closure includes `:log`: the clean JVM consumer gate caught the missing artifact

@@ -6,6 +6,12 @@ buildscript {
                 useVersion(libs.versions.bouncycastle.get())
                 because("Bouncy Castle below 1.85 is inside GHSA-9pwp-9qqc-pr26 and related advisories")
             }
+            // Kover's HTML report comes through IntelliJ's coverage reporter, which pins 2.3.32 up to
+            // its latest release; no Kover release moves past it.
+            if (requested.group == "org.freemarker" && requested.name == "freemarker") {
+                useVersion(libs.versions.freemarker.get())
+                because("FreeMarker 2.3.34 and below are inside GHSA-27j2-h3m2-8237 (template path traversal)")
+            }
         }
     }
 }

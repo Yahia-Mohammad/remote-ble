@@ -100,7 +100,7 @@ work, so policy authors must not depend on either outcome.
 
 After `authorizeConnected` and before the backend call, in the `Op.Write` / `Op.WriteDescriptor` /
 `Op.Pair` / `Op.Unpair` branches of `BleAgent.handle`
-([BleAgent.kt](../../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)), mirrored
+([BleAgent.kt](../../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)), mirrored
 in `agent-rs`'s dispatch ([server.rs](../../agent-rs/src/transport/server.rs)).
 
 Ordering matters: lease authorization first, then policy. A caller that does not own the peripheral

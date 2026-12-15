@@ -116,7 +116,7 @@ jobs:
             ~/.gradle/wrapper
           key: ${{ runner.os }}-ios-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
 
-      # Verifies the iOS klibs compile (:protocol, :client-sdk, :client-ui, :agent). Does not
+      # Verifies the iOS klibs compile (:protocol, :client-sdk, :client-ui, :agent-core, :agent). Does not
       # link or run iOS test binaries — see docs/build-and-testing.md#the-ios-test-caveat.
       # No module has an iosX64() target (Intel Simulator): Compose Multiplatform 1.11.1 doesn't
       # publish for it and Apple Silicon covers device + simulator, so every module ships only
@@ -127,10 +127,11 @@ jobs:
             :protocol:compileKotlinIosArm64 :protocol:compileKotlinIosSimulatorArm64 \
             :client-sdk:compileKotlinIosArm64 :client-sdk:compileKotlinIosSimulatorArm64 \
             :client-ui:compileKotlinIosArm64 :client-ui:compileKotlinIosSimulatorArm64 \
+            :agent-core:compileKotlinIosArm64 :agent-core:compileKotlinIosSimulatorArm64 \
             :agent:compileKotlinIosArm64 :agent:compileKotlinIosSimulatorArm64
 
-      # The published client closure also targets macosArm64. Unlike the iOS test binaries, a macOS
-      # test executable runs directly on this host with no simulator, so the commonTest suites run
-      # here rather than only compiling.
+      # The published client closure and the embeddable agent core also target macosArm64. Unlike the
+      # iOS test binaries, a macOS test executable runs directly on this host with no simulator, so the
+      # commonTest suites run here rather than only compiling.
       - name: Run commonTest on macOS
-        run: ./gradlew :log:macosArm64Test :protocol:macosArm64Test :client-sdk:macosArm64Test
+        run: ./gradlew :log:macosArm64Test :protocol:macosArm64Test :client-sdk:macosArm64Test :agent-core:macosArm64Test

@@ -27,7 +27,7 @@ class TlsFrontFailureTest {
             }
         }
         val monitor = AgentMonitor()
-        val server = AgentWebSocketServer(port = 0, monitor = monitor, tls = front)
+        val server = AgentWebSocketServer(port = 0, monitor = monitor, tls = front, backend = FakeAgentBackend())
         server.start()
         try {
             fail!!("network changed")

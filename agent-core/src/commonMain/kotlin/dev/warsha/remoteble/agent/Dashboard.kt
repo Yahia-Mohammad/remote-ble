@@ -35,6 +35,7 @@ internal fun Routing.dashboardRoutes(
     registry: PeripheralRegistry? = null,
     strictMode: StrictModeState? = null,
     allowRemoteDashboard: Boolean = false,
+    qrSvg: ((String) -> String)? = null,
     pairings: () -> List<Pair<String?, AgentPairing>> = { emptyList() },
 ) {
     get("/") {
@@ -62,7 +63,7 @@ internal fun Routing.dashboardRoutes(
         if (!call.requireOperator(operatorCredentials, authLimiter)) return@get
         call.response.headers.append(HttpHeaders.CacheControl, "no-store")
         val views = pairings().map { (principal, pairing) ->
-            PairingView(principal, pairing.toUri(), pairing.encrypted, qrSvg(pairing.toUri()))
+            PairingView(principal, pairing.toUri(), pairing.encrypted, qrSvg?.invoke(pairing.toUri()))
         }
         call.respondText(pairingJson.encodeToString(views), ContentType.Application.Json)
     }
@@ -74,7 +75,8 @@ internal fun Routing.dashboardRoutes(
 }
 
 @Serializable
-private data class PairingView(val principal: String?, val uri: String, val encrypted: Boolean, val svg: String)
+// [svg] is null when the host supplied no QR renderer (see AgentWebSocketServer.pairingQrSvg).
+private data class PairingView(val principal: String?, val uri: String, val encrypted: Boolean, val svg: String?)
 
 private val pairingJson = Json
 
@@ -299,7 +301,7 @@ private val DASHBOARD_HTML = """
       const pairings = await r.json();
       // The SVG is the agent's own rendering of the code; the other values are escaped.
       codes.innerHTML = pairings.length ? pairings.map(p =>
-        `<div class="code"><div class="qr">${'$'}{p.svg}</div>` +
+        `<div class="code">${'$'}{p.svg ? `<div class="qr">${'$'}{p.svg}</div>` : ""}` +
         `<div>${'$'}{p.principal ? esc(p.principal) + " · " : ""}${'$'}{p.encrypted ? "encrypted, pinned" : "not encrypted"}</div>` +
         `<div class="uri">${'$'}{esc(p.uri)}</div></div>`).join("")
         : `<div>No LAN address to pair over: bind a specific address.</div>`;

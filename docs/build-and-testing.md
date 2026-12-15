@@ -14,6 +14,7 @@ compile checks) and [`.github/workflows/rust.yml`](../.github/workflows/rust.yml
 | [`:log`](../log/build.gradle.kts) | JVM, Android, iOS (arm64/sim), macOS (arm64) | `kotlin.multiplatform`, `android.kotlin.multiplatform.library` |
 | [`:protocol`](../protocol/build.gradle.kts) | JVM, Android, iOS (arm64/sim), macOS (arm64) | `kotlin.multiplatform`, `kotlin.serialization`, `android.kotlin.multiplatform.library` |
 | [`:client-sdk`](../client-sdk/build.gradle.kts) | JVM (tests), Android, iOS (arm64/sim), macOS (arm64) | same |
+| [`:agent-core`](../agent-core/build.gradle.kts) | JVM, Android, iOS (arm64/sim), macOS (arm64) | `kotlin.multiplatform`, `kotlin.serialization`, `android.kotlin.multiplatform.library` |
 | [`:agent`](../agent/build.gradle.kts) | JVM, Android, iOS (arm64/sim) | `kotlin.multiplatform`, `kotlin.serialization`, `android.kotlin.multiplatform.library`, Compose Multiplatform |
 | [`:e2e-runner`](../e2e-runner/build.gradle.kts) | JVM only | `kotlin.multiplatform` |
 | [`:android-client`](../android-client/build.gradle.kts) | Android app | `com.android.application` (AGP 9 built-in Kotlin — no separate kotlin-android) |
@@ -168,7 +169,7 @@ simulator toolchain is selected). To re-enable: `sudo xcode-select -s
 
 **macOS is the exception.** A `macosArm64` test executable runs directly on the host, with no
 simulator, and the name filter above does not match it. CI's macOS job runs
-`:log:macosArm64Test :protocol:macosArm64Test :client-sdk:macosArm64Test`, so the commonTest
+`:log:macosArm64Test :protocol:macosArm64Test :client-sdk:macosArm64Test :agent-core:macosArm64Test`, so the commonTest
 suites execute natively on an Apple target on every push.
 
 ## The test suite
@@ -176,17 +177,19 @@ suites execute natively on an Apple target on every push.
 **Counts as of 2026-11-02 (0.15.1):** `:protocol` 68 (run on the JVM, the iOS simulator and
 macOS), `:log` 14, `:agent` 248 on the JVM and 200 as Android host tests (largely the same
 `commonTest`), `:client-sdk` 124 on the JVM, 8 Android host and 6 on Apple, `:client-ui` 34 Android
-host; `agent-rs` 219. The tables name the main suites; the end-to-end tests stand up a real agent
+host; `agent-rs` 219. Since the `:agent-core` split the agent's share divides as `:agent-core` 191 on
+the JVM, 178 as Android host tests and 181 on macOS, and `:agent` 59 on the JVM and 22 as host
+tests. The tables name the main suites; the end-to-end tests stand up a real agent
 via the test-only `:client-sdk → :agent` dependency.
 
 | Module | Suite | Tests | What it proves |
 |---|---|---|---|
 | `:protocol` | [`ProtocolCodecTest`](../protocol/src/commonTest/kotlin/dev/warsha/remoteble/protocol/ProtocolCodecTest.kt) | 37 | every wire variant round-trips through the codec (structural equality) — incl. the handshake frames and the extension ops/events (`rssi`, `conn.params` with/without `hint`) |
 | `:protocol` | [`RustAgentInteropTest`](../protocol/src/commonTest/kotlin/dev/warsha/remoteble/protocol/RustAgentInteropTest.kt) | 11 | the **native Rust agent**'s exact CBOR output (definite-length, signed-byte arrays, `gattStatus`) decodes to the right Kotlin frames — cross-language wire compat |
-| `:agent` | [`BleAgentTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/BleAgentTest.kt) | 63 | op routing, slot cap + release, backend→`ErrorKind` mapping, scan/observe streaming, capability-handshake intersection, descriptor/pairing/conn-priority/conn-params/rssi dispatch + `UNSUPPORTED` fallback, slot events, batched scan |
-| `:agent` | [`PeripheralRegistryTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/PeripheralRegistryTest.kt) | 16 | exclusive peripheral ownership: lease/resume, transport- and BLE-disconnect grace windows, unsolicited-drop propagation |
-| `:agent` | [`ConnectionWatcherTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/ConnectionWatcherTest.kt) | 6 | unsolicited-drop detection via `BleBackend.isConnected`/liveness probe: starts the release grace on a drop, leaves a live link alone, a throwing client can't kill the watcher |
-| `:agent` | [`HandleTranslatorTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/HandleTranslatorTest.kt) | 12 | agent-side device-handle translation into each client's `IdentifierFormat`: identity fast-paths, cross-platform rewrite + reverse-map, deterministic UUID/MAC synthesis, strict-mode + Android pass-through |
+| `:agent-core` | [`BleAgentTest`](../agent-core/src/commonTest/kotlin/dev/warsha/remoteble/agent/BleAgentTest.kt) | 63 | op routing, slot cap + release, backend→`ErrorKind` mapping, scan/observe streaming, capability-handshake intersection, descriptor/pairing/conn-priority/conn-params/rssi dispatch + `UNSUPPORTED` fallback, slot events, batched scan |
+| `:agent-core` | [`PeripheralRegistryTest`](../agent-core/src/commonTest/kotlin/dev/warsha/remoteble/agent/PeripheralRegistryTest.kt) | 16 | exclusive peripheral ownership: lease/resume, transport- and BLE-disconnect grace windows, unsolicited-drop propagation |
+| `:agent-core` | [`ConnectionWatcherTest`](../agent-core/src/jvmTest/kotlin/dev/warsha/remoteble/agent/ConnectionWatcherTest.kt) | 6 | unsolicited-drop detection via `BleBackend.isConnected`/liveness probe: starts the release grace on a drop, leaves a live link alone, a throwing client can't kill the watcher |
+| `:agent-core` | [`HandleTranslatorTest`](../agent-core/src/commonTest/kotlin/dev/warsha/remoteble/agent/HandleTranslatorTest.kt) | 12 | agent-side device-handle translation into each client's `IdentifierFormat`: identity fast-paths, cross-platform rewrite + reverse-map, deterministic UUID/MAC synthesis, strict-mode + Android pass-through |
 | `:agent` | [`EngineBleBackendJvmTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/EngineBleBackendJvmTest.kt) | 19 | the JVM/`btleplug` engine advertises `descriptors` but not `rssi`/`conn.params`/`conn.priority` (degrade to `UNSUPPORTED`), and `CharNode.properties` carries real bits |
 | `:client-sdk` | [`SessionEndToEndTest`](../client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/SessionEndToEndTest.kt) | 23 | session over in-memory transport: ops resolve, observe/scan stream + tear down, timeout, drop, per-op timeouts, capability negotiation + `awaitCapabilities`/`supportsCapability` helpers, descriptor/pairing/conn-priority/conn-params round-trips, batched-scan flattening |
 | `:client-sdk` | [`WebSocketEndToEndTest`](../client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/WebSocketEndToEndTest.kt) | 24 | full op set over a real WS, restart→reconnect, subscription + conn-params replay, disconnect-not-replayed, auth accept/reject |
@@ -203,8 +206,8 @@ via the test-only `:client-sdk → :agent` dependency.
 |---|---|---|
 | `:protocol` | [`AgentFingerprintTest`](../protocol/src/commonTest/kotlin/dev/warsha/remoteble/protocol/AgentFingerprintTest.kt), [`AgentPairingTest`](../protocol/src/commonTest/kotlin/dev/warsha/remoteble/protocol/AgentPairingTest.kt) | `sha256:<hex>` parses ASCII hex only; the pairing URI parses strictly, writes back exactly, keeps the token out of `toString`, and shares one example string with the Rust agent |
 | `:agent` | [`AgentIdentityTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/AgentIdentityTest.kt) | the self-signed certificate's shape, a stable identity across loads, owner-only file, a key not matching its certificate refused, the certificate SHA-256 as browsers show it |
-| `:agent` | [`JsseTlsFrontTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/JsseTlsFrontTest.kt), [`TlsFrontFailureTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/TlsFrontFailureTest.kt), [`AwaitListeningTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/AwaitListeningTest.kt) | the JVM/Android front's handshake deadline, its own thread pool, per-host and total limits, accept-loop recovery, AEAD-only suites; a late listener failure reaching the activity log; the iOS listener's bounded start |
-| `:agent` | [`MainTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/MainTest.kt), [`ClientCredentialsTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/ClientCredentialsTest.kt), [`PairingQrTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/PairingQrTest.kt) | TLS-PIN-05's cleartext gate, `--print-pairing`, one pairing per live credential, the pairing host, the QR code's shape and SVG |
+| `:agent`, `:agent-core` | [`JsseTlsFrontTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/JsseTlsFrontTest.kt), [`TlsFrontFailureTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/TlsFrontFailureTest.kt), [`AwaitListeningTest`](../agent-core/src/commonTest/kotlin/dev/warsha/remoteble/agent/AwaitListeningTest.kt) | the JVM/Android front's handshake deadline, its own thread pool, per-host and total limits, accept-loop recovery, AEAD-only suites; a late listener failure reaching the activity log; the iOS listener's bounded start |
+| `:agent`, `:agent-core` | [`MainTest`](../agent/src/jvmTest/kotlin/dev/warsha/remoteble/agent/MainTest.kt), [`ClientCredentialsTest`](../agent-core/src/commonTest/kotlin/dev/warsha/remoteble/agent/ClientCredentialsTest.kt), [`PairingQrTest`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/PairingQrTest.kt) | TLS-PIN-05's cleartext gate, `--print-pairing`, one pairing per live credential, the pairing host, the QR code's shape and SVG |
 | `:agent` | [`AgentIdentityLoaderTest`](../agent/src/androidHostTest/kotlin/dev/warsha/remoteble/agent/ui/AgentIdentityLoaderTest.kt) | the phone UI never offers an identity a failed reset deleted |
 | `:client-sdk` | [`TlsPinningEndToEndTest`](../client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/TlsPinningEndToEndTest.kt) | `TLS-PIN-01`–`04`, `07` against the real front with the SDK's OkHttp client, and fresh connections that must all connect on the first attempt (Ktor CIO's TLS client failed about one in 150): pinned ops, a wrong pin refused before any request, restart and reset, lease resume, the real peer behind the relay (also during startup), a pairing URI connecting, the dashboard's pairing |
 | `:client-sdk` | [`OkHttpPinningTest`](../client-sdk/src/androidHostTest/kotlin/dev/warsha/remoteble/client/OkHttpPinningTest.kt), [`CertificateSpkiTest`](../client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/CertificateSpkiTest.kt), [`PendingRefusalsTest`](../client-sdk/src/commonTest/kotlin/dev/warsha/remoteble/client/PendingRefusalsTest.kt) | the Android client's pinning; the SPKI the Apple client hashes equals the JDK's; Apple refusals keyed by origin |
@@ -221,8 +224,8 @@ The fakes are first-class — they're what made hardware-free development possib
 | Double | Stands in for | Notes |
 |---|---|---|
 | [`InMemoryTransport`](../client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/InMemoryTransport.kt) | `AgentTransport` | two channel-joined endpoints in one process; `drop()` simulates an abrupt loss |
-| [`FakeAgent`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/FakeAgent.kt) | a whole agent | canned replies; periodic scan/notify; `replyDelay` to hold requests in-flight; `activeScanCount`/`activeNotifyCount` for teardown assertions |
-| [`FakeBleBackend`](../agent/src/commonTest/kotlin/dev/warsha/remoteble/agent/FakeBleBackend.kt) | `BleBackend` (agent tests) | deterministic; `failConnectFor`, `characteristicNotFound`, records calls |
+| [`FakeAgent`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/FakeAgent.kt) | a whole agent | canned replies; periodic scan/notify; `replyDelay` to hold requests in-flight; `activeScanCount`/`activeNotifyCount` for teardown assertions |
+| [`FakeBleBackend`](../agent-core/src/commonTest/kotlin/dev/warsha/remoteble/agent/FakeBleBackend.kt) | `BleBackend` (agent tests) | deterministic; `failConnectFor`, `characteristicNotFound`, records calls |
 | [`StubBleBackend`](../client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/StubBleBackend.kt) | `BleBackend` (client E2E) | drives the **real** `BleAgent` from client tests; `failWrites`/`failReads` inject radio errors |
 | `BlackholeBackend` | `AgentBackend` | never replies — exercises client request timeouts |
 

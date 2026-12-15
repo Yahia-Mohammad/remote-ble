@@ -75,7 +75,12 @@ class AgentWebSocketServer(
     private val port: Int,
     private val host: String = "127.0.0.1",
     private val path: String = "/agent",
-    private val backend: AgentBackend = FakeAgentBackend(),
+    /**
+     * What answers the protocol on each connection: usually a [BleAgentBackend] over a [BleBackend].
+     * Required, so a host that forgets it fails to compile rather than serving [FakeAgentBackend]'s
+     * canned devices to real clients.
+     */
+    private val backend: AgentBackend,
     private val authToken: String? = null,
     private val credentials: ClientCredentials = ClientCredentials.legacy(authToken),
     /** Separate bearer credential for the optional HTTP dashboard and management reads. */
@@ -102,6 +107,18 @@ class AgentWebSocketServer(
     private val pongTimeout: Duration = DEFAULT_PONG_TIMEOUT,
     /** Serve `wss://` through this front; `null` serves cleartext `ws://` directly. */
     private val tls: TlsFront.Factory? = null,
+    /**
+     * This host's LAN address, used to name a wildcard-bound agent in the pairings the dashboard
+     * shows. Reading it is platform work this module does not do, so the host supplies it; the
+     * default names none, and a wildcard-bound agent then shows no pairing.
+     */
+    private val lanAddress: () -> String? = { null },
+    /**
+     * Renders a pairing URI as a standalone SVG QR code for the dashboard. QR encoding is not
+     * available on every target this module builds for, so the host supplies it; `null` shows the
+     * pairing link without a code.
+     */
+    private val pairingQrSvg: ((String) -> String)? = null,
 ) {
     private var server: EmbeddedServer<*, *>? = null
     // A flow so a request can wait for it: the front relays from the moment it binds, before
@@ -220,8 +237,9 @@ class AgentWebSocketServer(
                         registry,
                         strictMode,
                         allowRemoteDashboard,
+                        qrSvg = pairingQrSvg,
                         pairings = {
-                            pairingHost(host)?.let { reachable -> credentials.pairings(reachable, boundPort.value, tls?.fingerprint) }.orEmpty()
+                            pairingHost(host, lanAddress)?.let { reachable -> credentials.pairings(reachable, boundPort.value, tls?.fingerprint) }.orEmpty()
                         },
                     )
                 } else if (statusMonitor != null) {
@@ -342,7 +360,8 @@ class AgentWebSocketServer(
         //    (case 4, finding 10).
         // Handling only the shape of whichever platform you happen to be standing on is how this
         // stayed unreportable for a whole rig, so all three route through one conversion.
-        bindGuarded(instance, engineScope, engineFailure) { instance.start(wait = false) }
+        // keepingProcessSignals: on Kotlin/Native, Ktor's start would also take the host's SIGINT/SIGTERM.
+        bindGuarded(instance, engineScope, engineFailure) { keepingProcessSignals { instance.start(wait = false) } }
         awaitBind(instance, engineScope, engineFailure)
         if (tls != null) {
             val started = try {
@@ -569,7 +588,7 @@ fun interface AgentBackend {
     ): Job
 }
 
-/** Hosts the canned [FakeAgent] (Phases 3) — replaced by a real BLE backend in Phase 4. */
+/** Hosts the canned, radio-free [FakeAgent]; for client tests, never for a real agent. */
 class FakeAgentBackend(private val config: FakeAgent.Config = FakeAgent.Config()) : AgentBackend {
     override fun serve(incoming: Flow<ByteArray>, outgoing: suspend (ByteArray) -> Unit, scope: CoroutineScope, connectionId: Long, clientKey: String, operatorScope: Boolean): Job =
         FakeAgent(incoming, outgoing, scope, config).start()

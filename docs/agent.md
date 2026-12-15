@@ -13,6 +13,13 @@ process **entry point** differs per platform — a blocking CLI `main()` on the 
 foreground `Service` + Compose UI on Android, and a Compose UI (with no background
 support — see [below](#android--ios-a-phone-as-the-agent)) on iOS.
 
+The radio-independent half — the WebSocket server, the protocol handler, leases, handle
+translation, write policy, scan arbitration, the dashboard and the `BleBackend` seam itself — is
+its own published module, **`:agent-core`** (`dev.warsha.remoteble:agent-core`). It has no Kable,
+no Koin and no UI, and it also builds for macOS. `:agent` depends on it and adds the Kable radio
+engine, the TLS fronts and the composition roots. See
+[Embedding the agent](#embedding-the-agent--agent-core) for hosting it over a backend of your own.
+
 > There is also a **native Rust agent**, [`agent-rs`](../agent-rs), that speaks the exact
 > same CBOR wire contract (`btleplug` engine; macOS / Linux). It's a lightweight
 > v1-baseline alternative — no status dashboard or optional capability extensions yet — and
@@ -48,26 +55,26 @@ It mirrors the client's layering in reverse:
    real radio          EngineBleBackend       (drives Kable's connection-oriented Peripheral API)
 ```
 
-Source: [`agent/src/`](../agent/src)
+Source: [`agent-core/src/`](../agent-core/src) (the radio-independent half) and [`agent/src/`](../agent/src) (the Kable engine and the runnable agents)
 
 | File | Role |
 |---|---|
-| [`AgentWebSocketServer.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt) | Ktor server; `AgentBackend`; auth gate; client tracking; dashboard routes; `FakeAgentBackend`/`BlackholeBackend` |
-| [`BleAgentBackend.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgentBackend.kt) | Wires the real `BleAgent` over a `BleBackend` into the server |
-| [`BleAgent.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt) | The protocol op handler |
-| [`AgentObserver.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentObserver.kt) | Lifecycle hooks `BleAgent` reports (devices/scan/activity); no-op default |
-| [`BleBackend.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt) | The portable radio op surface |
+| [`AgentWebSocketServer.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt) | Ktor server; `AgentBackend`; auth gate; client tracking; dashboard routes; `FakeAgentBackend`/`BlackholeBackend` |
+| [`BleAgentBackend.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgentBackend.kt) | Wires the real `BleAgent` over a `BleBackend` into the server |
+| [`BleAgent.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt) | The protocol op handler |
+| [`AgentObserver.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentObserver.kt) | Lifecycle hooks `BleAgent` reports (devices/scan/activity); no-op default |
+| [`BleBackend.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt) | The portable radio op surface |
 | [`EngineBleBackend.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/EngineBleBackend.kt) | Real backend over Kable's common `Peripheral`/`Scanner` API — one implementation for all three targets |
-| [`ScanConcurrencyMode.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanConcurrencyMode.kt) | The configured mode (`multiplexed`/`single`/`uncontrolled`) and its `REMOTE_BLE_SCAN_CONCURRENCY` parsing — see [below](#scan-concurrency-policy) |
-| [`ScanCoordinator.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanCoordinator.kt) | Agent-lifetime owner of the single physical scan in the guaranteed modes: admission, fencing, identity merge, per-subscriber filtered fan-out |
-| [`ScanOutboundArbiter.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanOutboundArbiter.kt) | Per-connection round-robin fairness across that connection's logical scans |
-| [`SimulationProfile.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulationProfile.kt) | Strict, bounded `schemaVersion: 1` JSON profile decoded before simulated startup |
-| [`SimulatedBleBackend.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulatedBleBackend.kt) | Deterministic `BleBackend` implementation for the JVM agent's radio-less profile mode |
+| [`ScanConcurrencyMode.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanConcurrencyMode.kt) | The configured mode (`multiplexed`/`single`/`uncontrolled`) and its `REMOTE_BLE_SCAN_CONCURRENCY` parsing — see [below](#scan-concurrency-policy) |
+| [`ScanCoordinator.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanCoordinator.kt) | Agent-lifetime owner of the single physical scan in the guaranteed modes: admission, fencing, identity merge, per-subscriber filtered fan-out |
+| [`ScanOutboundArbiter.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanOutboundArbiter.kt) | Per-connection round-robin fairness across that connection's logical scans |
+| [`SimulationProfile.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulationProfile.kt) | Strict, bounded `schemaVersion: 1` JSON profile decoded before simulated startup |
+| [`SimulatedBleBackend.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/SimulatedBleBackend.kt) | Deterministic `BleBackend` implementation for the JVM agent's radio-less profile mode |
 | [`PeripheralByIdentifier.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/PeripheralByIdentifier.kt) | `expect`/`actual` bridge for reconstructing a `Peripheral` from a bare identifier — see [below](#the-real-backend--engineblebackend) |
-| [`ConnectionWatcher.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ConnectionWatcher.kt) | Polls `BleBackend.isConnected` every tick, `BleBackend.checkLiveness` (active probe) every `livenessInterval`, to catch unsolicited drops and start the lease release grace |
-| [`FakeAgent.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/FakeAgent.kt) | A canned, radio-free agent for client tests |
-| [`AgentMonitor.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentMonitor.kt) | Thread-safe live state (clients/hardware/logs) + a `Snapshot` served as JSON (HTML dashboard) or read directly (Compose UI) |
-| [`Dashboard.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/Dashboard.kt) | The status dashboard HTML page + `/`, `/api/state` and `/api/pairing` routes |
+| [`ConnectionWatcher.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ConnectionWatcher.kt) | Polls `BleBackend.isConnected` every tick, `BleBackend.checkLiveness` (active probe) every `livenessInterval`, to catch unsolicited drops and start the lease release grace |
+| [`FakeAgent.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/FakeAgent.kt) | A canned, radio-free agent for client tests |
+| [`AgentMonitor.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentMonitor.kt) | Thread-safe live state (clients/hardware/logs) + a `Snapshot` served as JSON (HTML dashboard) or read directly (Compose UI) |
+| [`Dashboard.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/Dashboard.kt) | The status dashboard HTML page + `/`, `/api/state` and `/api/pairing` routes |
 | [`PairingQr.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/PairingQr.kt) | The pairing QR code's modules (`qrcode-kotlin`), drawn by the phone UI and served as SVG by the dashboard |
 | [`Main.kt`](../agent/src/jvmMain/kotlin/dev/warsha/remoteble/agent/Main.kt) | The runnable JVM (macOS/Linux) agent entrypoint (launched via `agent/run-agent.sh`) |
 | [`AgentRunner.kt`](../agent/src/mobileMain/kotlin/dev/warsha/remoteble/agent/AgentRunner.kt) | The Android/iOS composition root — serialized `STOPPED → STARTING → RUNNING → STOPPING` Koin-graph lifecycle, observable state, and structured stop result (see [below](#android--ios-a-phone-as-the-agent)) |
@@ -92,9 +99,75 @@ semantics.
 
 ---
 
+## Embedding the agent — `:agent-core`
+
+`:agent-core` is the agent without a radio. Implement [`BleBackend`](#the-radio-seam--blebackend)
+over whatever should answer the ops — a test double, a simulator, another BLE stack — and host it
+the way the stock agents do:
+
+```kotlin
+val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+val radio = MyBackend()
+// One registry, shared: the op handler leases through it, the watcher reports drops into it.
+val registry = PeripheralRegistry(scope, onRelease = { handle -> radio.disconnect(DeviceHandle(handle)) })
+val server = AgentWebSocketServer(
+    port = 0,                       // 0 = let the OS choose; read it back from resolvedPort
+    host = "127.0.0.1",
+    backend = BleAgentBackend(radio, scope, registry = registry),
+    registry = registry,            // optional: only the dashboard reads it
+)
+server.start()                      // suspends until bound; throws AgentBindException otherwise
+ConnectionWatcher(registry, radio, scope).start()
+println("ws://127.0.0.1:${server.resolvedPort}/agent")
+```
+
+Leave out the `ConnectionWatcher` and a peripheral that drops on its own is never reported: the
+watcher is what turns `connectionDrops()` (and a failed liveness poll) into the client's
+`ConnectionState` event and the lease's release grace. Stop with `server.stop()` and then cancel
+`scope`.
+
+`PeripheralRegistry`'s grace windows default to the stock agent's: 10 seconds after a BLE drop and
+2 minutes after a client's socket closes (see [Peripheral ownership](#peripheral-ownership)).
+The second suits flaky networks and one-process-per-command clients. The client SDK picks a new
+identity per process, so a restarted app is a new client and waits that long for a device its
+previous process held; pass a shorter `transportGrace` when clients restart often and the
+network does not drop.
+
+Clients connect with the ordinary client SDK, and everything above the radio seam — leases, the
+handshake's capability set, handle translation, write policy, the status contract — behaves as it
+does in the bundled agents. Rules for a backend:
+
+- **Fail with [`bleError`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt)**
+  (or throw `AgentException` from `:protocol`) and pick the `ErrorKind` honestly; see
+  [Error mapping](#error-mapping).
+- **Advertise only what you implement** in `capabilities`; the optional ops default to `UNSUPPORTED`.
+- **Override `handleFormat`** when your handles are not the host radio's native ids (as
+  `SimulatedBleBackend` does with `IdentifierFormat.STRING`), or `HandleTranslator` will skip the
+  rewrite a client needs.
+- **Report unsolicited drops on `connectionDrops()`**, not explicit disconnects.
+- **Answer `isConnected` from your own state.** The watcher reads it every second and takes one
+  `false` for a leased device as a drop; override `checkLiveness` too if you can probe a link that
+  may have died without telling you.
+- **Expect concurrent calls.** Each command runs in its own coroutine, and several clients and
+  subscriptions run at once, so ops reach the backend from more than one thread. Only writes to
+  one device keep their order. If what you drive is single-threaded, confine the calls yourself.
+
+The server never takes over the host process: on Kotlin/Native, Ktor installs SIGINT and SIGTERM
+handlers when it starts, and the server puts the host's own handlers back.
+
+Two things the stock agent reads from the platform are constructor hooks here, because the module
+does not look up network interfaces or draw QR codes itself: `lanAddress` (names a wildcard-bound
+agent in the dashboard's pairings; default none) and `pairingQrSvg` (the dashboard's QR image;
+default none, the link is still shown). `:agent` passes its own implementations of both.
+
+Declarations marked `@InternalRemoteBleAgentApi` are public only so `:agent` can reach them across
+the module boundary. They are not a supported API and may change in any release.
+
+---
+
 ## The network seam — `AgentWebSocketServer`
 
-[`AgentWebSocketServer.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt)
+[`AgentWebSocketServer.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentWebSocketServer.kt)
 
 Hosts an `AgentBackend` behind a Ktor (CIO) WebSocket endpoint. Each connection
 becomes one bidirectional byte link: binary WS messages in/out are exactly the
@@ -257,7 +330,7 @@ the same code (below), and both desktop agents print it with `--print-pairing`.
 
 ## The protocol handler — `BleAgent`
 
-[`BleAgent.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)
+[`BleAgent.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleAgent.kt)
 
 Decodes `Command` frames, drives a `BleBackend`, and emits `Reply`/`Event` frames
 over the opaque byte link. It is `commonMain` (no platform deps) so it drops straight
@@ -409,7 +482,7 @@ So a backend reports a precise failure by throwing `AgentException(AgentError(ki
 
 ## The radio seam — `BleBackend`
 
-[`BleBackend.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt)
+[`BleBackend.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/BleBackend.kt)
 
 The physical BLE operations, decoupled from the wire protocol. `BleAgent` maps ops
 onto this; the real impl drives Kable, tests use a deterministic fake.
@@ -422,7 +495,7 @@ interface BleBackend {
     val handleFormat: IdentifierFormat   // the format THIS backend mints handles in; defaults to
                                          // the host radio's. A backend whose handles do not come
                                          // from the radio must override it — see below.
-    fun isConnected(device: DeviceHandle): Boolean   // polled by ConnectionWatcher; default false
+    fun isConnected(device: DeviceHandle): Boolean   // polled by ConnectionWatcher; no default
     suspend fun checkLiveness(device: DeviceHandle): Boolean   // active probe; default delegates to isConnected
     suspend fun discover(device: DeviceHandle): List<ServiceNode>
     suspend fun read(device: DeviceHandle, char: CharRef): ByteArray
@@ -562,9 +635,9 @@ contract is [scanning.md](scanning.md).
 
 | Type | Role |
 |---|---|
-| [`ScanConcurrencyMode.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanConcurrencyMode.kt) | The mode enum — `MULTIPLEXED` (default), `SINGLE`, `UNCONTROLLED` — plus parsing for `REMOTE_BLE_SCAN_CONCURRENCY` |
-| [`ScanCoordinator.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanCoordinator.kt) | Agent-lifetime, one instance per process. Owns the single physical scan, admits/retires logical scans, fences admissions, merges identity, and fans out per-subscriber filtered results |
-| [`ScanOutboundArbiter.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanOutboundArbiter.kt) | Per-connection round-robin fairness across that connection's logical scans, feeding the existing best-effort outbound path |
+| [`ScanConcurrencyMode.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanConcurrencyMode.kt) | The mode enum — `MULTIPLEXED` (default), `SINGLE`, `UNCONTROLLED` — plus parsing for `REMOTE_BLE_SCAN_CONCURRENCY` |
+| [`ScanCoordinator.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanCoordinator.kt) | Agent-lifetime, one instance per process. Owns the single physical scan, admits/retires logical scans, fences admissions, merges identity, and fans out per-subscriber filtered results |
+| [`ScanOutboundArbiter.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/ScanOutboundArbiter.kt) | Per-connection round-robin fairness across that connection's logical scans, feeding the existing best-effort outbound path |
 
 `AgentConfig.scanConcurrency` selects the mode for the process lifetime; the JVM launcher reads
 `REMOTE_BLE_SCAN_CONCURRENCY`. The guaranteed modes (`multiplexed`, `single`) key the coordinator by
@@ -590,7 +663,7 @@ which must produce the same observable behaviour — that parity is what
 
 ## The canned backend — `FakeAgent`
 
-[`FakeAgent.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/FakeAgent.kt)
+[`FakeAgent.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/FakeAgent.kt)
 
 A complete agent with **no real radio** — it consumes `Command` frames and emits
 `Reply`/`Event` frames directly (it sits at the same `incoming`/`outgoing` seam as
@@ -736,8 +809,8 @@ root touches a DI container, mirroring the optional `remoteBleClientModule` on t
 
 ## The status dashboard — `AgentMonitor` + `Dashboard`
 
-[`AgentMonitor.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentMonitor.kt) ·
-[`Dashboard.kt`](../agent/src/commonMain/kotlin/dev/warsha/remoteble/agent/Dashboard.kt)
+[`AgentMonitor.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/AgentMonitor.kt) ·
+[`Dashboard.kt`](../agent-core/src/commonMain/kotlin/dev/warsha/remoteble/agent/Dashboard.kt)
 
 When `REMOTE_BLE_OPERATOR_TOKEN` (or `AgentConfig.operatorToken`) is configured, the agent serves
 a live, mobile-friendly status page from the same Ktor server. Without that separate credential,

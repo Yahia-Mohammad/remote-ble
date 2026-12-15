@@ -57,7 +57,8 @@ data class PeerAddress(val host: String, val port: Int) {
  * [cancel] releases the listener before the failure propagates; the timeout throws [timedOut].
  * Bounded because a listener can wait indefinitely, as Network.framework's does for a usable network.
  */
-internal suspend fun awaitListening(
+@InternalRemoteBleAgentApi
+suspend fun awaitListening(
     ready: Deferred<Int>,
     timeout: Duration,
     cancel: () -> Unit,
@@ -76,5 +77,6 @@ internal suspend fun awaitListening(
  * and this is what the operator compares before accepting it. It is not the identity clients pin,
  * which hashes the key alone, so it changes whenever the certificate is reissued.
  */
-internal fun certificateSha256Text(digest: ByteArray): String =
+@InternalRemoteBleAgentApi
+fun certificateSha256Text(digest: ByteArray): String =
     digest.joinToString(":") { byte -> (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0') }

@@ -3,6 +3,7 @@ package dev.warsha.remoteble.client
 import dev.warsha.remoteble.agent.AgentMonitor
 import dev.warsha.remoteble.agent.AgentTlsIdentity
 import dev.warsha.remoteble.agent.AgentWebSocketServer
+import dev.warsha.remoteble.agent.FakeAgentBackend
 import dev.warsha.remoteble.agent.JsseTlsFront
 import dev.warsha.remoteble.protocol.AGENT_TLS_SERVER_NAME
 import dev.warsha.remoteble.protocol.CborProtocolCodec
@@ -54,7 +55,7 @@ class OkHttpPinningTest {
     // failed CI's coverage job every time, where this host-test JVM starts cold under Kover and its
     // first server start runs ten times slower than locally.
     private fun tlsServer(monitor: AgentMonitor? = null): AgentWebSocketServer =
-        AgentWebSocketServer(port = 0, host = "127.0.0.1", monitor = monitor, tls = JsseTlsFront(identity))
+        AgentWebSocketServer(port = 0, host = "127.0.0.1", monitor = monitor, tls = JsseTlsFront(identity), backend = FakeAgentBackend())
             .also { servers += it }
             .also { runBlocking { it.start() } }
 

@@ -25,7 +25,8 @@ internal const val QUIET_ZONE_MODULES = 4
  * blurring. Each row's runs of dark modules are one rectangle in a single path, which keeps a
  * version 10 code to about ten kilobytes.
  */
-internal fun qrSvg(text: String): String {
+@InternalRemoteBleAgentApi
+fun qrSvg(text: String): String {
     val modules = qrModules(text)
     val size = modules.size + 2 * QUIET_ZONE_MODULES
     val path = buildString {

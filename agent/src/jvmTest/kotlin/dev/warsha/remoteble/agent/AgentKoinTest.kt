@@ -23,7 +23,8 @@ class AgentKoinTest {
             allowOverride(true)
             modules(
                 agentModule(AgentConfig(port = 0)),
-                module { single<BleBackend> { FakeBleBackend() } },
+                // Any radio-free backend: the test only resolves the graph.
+                module { single<BleBackend> { SimulatedBleBackend(RADIO_FREE_PROFILE) } },
             )
         }
         try {
@@ -46,5 +47,8 @@ class AgentKoinTest {
             app.close()
         }
     }
-
 }
+
+private val RADIO_FREE_PROFILE = SimulationProfile.decode(
+    """{"schemaVersion":1,"peripherals":[{"id":"sim","advertisement":{"intervalMs":50},"services":[{"uuid":"180d","characteristics":[{"uuid":"2a37","properties":["read"],"read":{"static":"00"}}]}]}]}""",
+)

@@ -1,6 +1,7 @@
 package dev.warsha.remoteble.agent
 
-internal object LogTags {
+@InternalRemoteBleAgentApi
+object LogTags {
     const val AGENT = "agent"
     const val SERVER = "agent/server"
     const val ENGINE = "agent/engine"

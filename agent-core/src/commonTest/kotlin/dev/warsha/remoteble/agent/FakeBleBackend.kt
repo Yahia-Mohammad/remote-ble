@@ -182,5 +182,7 @@ class MinimalBackend : BleBackend {
     override suspend fun write(device: DeviceHandle, char: CharRef, value: ByteArray, withResponse: Boolean) {}
     override fun observe(device: DeviceHandle, char: CharRef): Flow<ByteArray> = emptyFlow()
     override suspend fun requestMtu(device: DeviceHandle, mtu: Int): Int = mtu
+    // Only a ConnectionWatcher reads this, and these tests run none.
+    override fun isConnected(device: DeviceHandle): Boolean = false
     // readDescriptor / writeDescriptor intentionally left as the BleBackend defaults.
 }

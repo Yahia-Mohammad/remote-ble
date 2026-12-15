@@ -128,7 +128,7 @@ fun main(args: Array<String>) {
     Logger.info(LogTags.AGENT) { "Status dashboard: ${if (tlsFront.front != null) "https" else "http"}://localhost:${server.resolvedPort}/" }
     if (cli.printPairing) {
         // The URI carries a token: the wrappers use a private output pipe to bypass their log.
-        val host = pairingHost(config.bindHost) ?: "127.0.0.1".also {
+        val host = pairingHost(config.bindHost, ::lanIPv4Address) ?: "127.0.0.1".also {
             Logger.warn(LogTags.AGENT) { "No default route to name a LAN address in the pairing; pass --bind <address> for one" }
         }
         try {

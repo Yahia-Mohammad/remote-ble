@@ -87,7 +87,7 @@ jobs:
           java-version: "17"
 
       - name: Publish SDK dependency closure to Maven local
-        run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
+        run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
 
       - name: Compile a clean JVM consumer against published coordinates
         run: |
@@ -113,7 +113,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Publish SDK dependency closure to Maven local
-        run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
+        run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
 
       # Resolves the `.aar` variant (client-sdk-android -> protocol-android, log-android), which the
       # JVM gate never touches: Android selects through different Gradle metadata attributes and can
@@ -140,7 +140,7 @@ jobs:
           java-version: "17"
 
       - name: Publish SDK dependency closure to Maven local
-        run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
+        run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
 
       # Resolves the klib variants (client-sdk-iosarm64 / -iossimulatorarm64 / -macosarm64 and their
       # protocol/log counterparts). Explicit compile tasks rather than `check`: these fixtures carry no tests, so
@@ -169,7 +169,7 @@ jobs:
       # cover that path: the agent-side gate is host-independent (it supplies the client format),
       # the SDK-side one walks the real socket on this runner's host format.
       - name: Check simulated handles reach the client in a format it can parse
-        run: ./gradlew :agent:jvmTest --tests '*SimulatedAgentHandleFormatTest'
+        run: ./gradlew :agent-core:jvmTest --tests '*SimulatedAgentHandleFormatTest'
       - name: Drive the SDK's Kable identifier path through the simulated agent
         run: ./gradlew :client-sdk:jvmTest --tests '*SimulatedAgentIdentifierTest'
       - name: Archive Kotlin test reports

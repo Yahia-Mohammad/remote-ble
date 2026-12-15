@@ -71,6 +71,10 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ runner.os }}-preflight-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          # A miss (any build-file change, every release's version bump) falls back to the
+          # newest earlier cache, so the run fetches only what changed from Maven Central.
+          restore-keys: |
+            ${{ runner.os }}-preflight-
 
       # The real test of SIGNING_KEY and SIGNING_KEY_PASSWORD. Signing is a cryptographic operation:
       # a wrong key or passphrase fails the task, it cannot pass by accident. Publishes to the

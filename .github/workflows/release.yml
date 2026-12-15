@@ -52,6 +52,10 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ runner.os }}-release-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          # A miss (any build-file change, every release's version bump) falls back to the
+          # newest earlier cache, so the run fetches only what changed from Maven Central.
+          restore-keys: |
+            ${{ runner.os }}-release-
 
       # Publishes :protocol + :log + :client-sdk + :agent-core (KMP publication + JVM/Android/iOS per-target ones)
       # to the Central Portal and releases the deployment. Signing + credentials come from

@@ -76,6 +76,10 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ runner.os }}-jvm-android-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          # A miss (any build-file change, every release's version bump) falls back to the
+          # newest earlier cache, so the run fetches only what changed from Maven Central.
+          restore-keys: |
+            ${{ runner.os }}-jvm-android-
 
       # Compiles every host-buildable target (JVM + Android; iOS is skipped automatically on a
       # non-macOS host — see the separate ios-klibs job) and runs the JVM unit test suite.
@@ -115,6 +119,10 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ runner.os }}-ios-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          # A miss (any build-file change, every release's version bump) falls back to the
+          # newest earlier cache, so the run fetches only what changed from Maven Central.
+          restore-keys: |
+            ${{ runner.os }}-ios-
 
       # Verifies the iOS klibs compile (:protocol, :client-sdk, :client-ui, :agent-core, :agent). Does not
       # link or run iOS test binaries — see docs/build-and-testing.md#the-ios-test-caveat.

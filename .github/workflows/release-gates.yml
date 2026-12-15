@@ -47,6 +47,10 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ runner.os }}-conformance-gradle-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          # A miss (any build-file change, every release's version bump) falls back to the
+          # newest earlier cache, so the run fetches only what changed from Maven Central.
+          restore-keys: |
+            ${{ runner.os }}-conformance-gradle-
 
       - name: Kotlin conformance adapters
         run: ./gradlew conformanceTest
@@ -85,11 +89,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # These jobs start together, and uncached each fetched the whole plugin and dependency
-          # set from Maven Central, which answered the burst with 429 Too Many Requests. Cached,
-          # a run fetches only what changed. Published coordinates still come from mavenLocal,
-          # which Gradle never caches, so the consumer gates stay clean.
-          cache: gradle
+
+      # Uncached, these jobs each fetched every plugin and dependency from Maven Central at once,
+      # and Central answered with 429 Too Many Requests. setup-java's own cache restores only on an
+      # exact key, so any build-file change started cold; this one falls back to the newest earlier
+      # cache for the same job. Published coordinates still come from mavenLocal, which Gradle never
+      # caches, so the consumer gates stay clean.
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gates-${{ github.job }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gates-${{ github.job }}-
 
       - name: Publish SDK dependency closure to Maven local
         run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
@@ -111,7 +125,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gates-${{ github.job }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gates-${{ github.job }}-
 
       # The fixture is a standalone Gradle build, so it cannot see the repo's local.properties;
       # it resolves the SDK location from ANDROID_HOME, which this action guarantees.
@@ -144,7 +167,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gates-${{ github.job }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gates-${{ github.job }}-
 
       - name: Publish SDK dependency closure to Maven local
         run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
@@ -168,7 +200,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gates-${{ github.job }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gates-${{ github.job }}-
       - name: Drive the ordinary SDK through the simulated agent
         run: ./gradlew :client-sdk:jvmTest --tests '*BleAgentOverWebSocketTest.simulatedProfileDrivesTheOrdinaryClientOverARealSocket'
       # The test above drives the SDK by DeviceHandle and never converts one into a Kable
@@ -211,7 +252,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gates-${{ github.job }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gates-${{ github.job }}-
       - name: Run the churn harness repeatedly
         env:
           # A single pass is close to meaningless against a defect that hit 1-8 of 35-45 sessions
@@ -261,7 +311,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gates-${{ github.job }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gates-${{ github.job }}-
       - name: Generate merged coverage reports
         run: ./gradlew coverageReport
       - name: Archive Kotlin coverage reports

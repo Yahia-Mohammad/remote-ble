@@ -18,6 +18,17 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The demo apps waited forever when a connect failed.** If another client held the peripheral
+  (`PERIPHERAL_BUSY`), or a connect failed for any other reason, `android-client` and `ios-client`
+  stayed on "Discovering services…". The device screen now says why: for a busy peripheral it
+  names the holder and says to try again when it is free; otherwise it gives the reason and says
+  to scan again.
+- **The demo apps forgot the agent address.** Every launch reset it to the default. The shared
+  `:client-ui` now remembers the last address you entered or paired with (SharedPreferences on
+  Android, `NSUserDefaults` on iOS). The auth token is still never stored.
+
 ## [0.16.0] - 2026-12-15
 
 > A minor release that publishes the agent's radio-independent half as `agent-core`, so another

@@ -85,6 +85,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # These jobs start together, and uncached each fetched the whole plugin and dependency
+          # set from Maven Central, which answered the burst with 429 Too Many Requests. Cached,
+          # a run fetches only what changed. Published coordinates still come from mavenLocal,
+          # which Gradle never caches, so the consumer gates stay clean.
+          cache: gradle
 
       - name: Publish SDK dependency closure to Maven local
         run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
@@ -106,6 +111,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       # The fixture is a standalone Gradle build, so it cannot see the repo's local.properties;
       # it resolves the SDK location from ANDROID_HOME, which this action guarantees.
@@ -138,6 +144,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Publish SDK dependency closure to Maven local
         run: ./gradlew :protocol:publishToMavenLocal :log:publishToMavenLocal :client-sdk:publishToMavenLocal :agent-core:publishToMavenLocal -PRELEASE_SIGNING_ENABLED=false
@@ -161,6 +168,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Drive the ordinary SDK through the simulated agent
         run: ./gradlew :client-sdk:jvmTest --tests '*BleAgentOverWebSocketTest.simulatedProfileDrivesTheOrdinaryClientOverARealSocket'
       # The test above drives the SDK by DeviceHandle and never converts one into a Kable
@@ -203,6 +211,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Run the churn harness repeatedly
         env:
           # A single pass is close to meaningless against a defect that hit 1-8 of 35-45 sessions
@@ -252,6 +261,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Generate merged coverage reports
         run: ./gradlew coverageReport
       - name: Archive Kotlin coverage reports

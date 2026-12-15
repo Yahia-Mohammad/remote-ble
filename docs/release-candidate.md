@@ -1,14 +1,13 @@
 # Release-candidate inventory and release evidence
 
-The **currently released line is 0.15.1** (2026-11-02), with **0.16.0 prepared and awaiting its
-tag**. 0.15.1's tag and GitHub Release were published but its manual Maven Central publish was not
-run, so Central's latest is still 0.15.0 and 0.16.0 is the next Central publish. `v0.14.0` and
-`v0.14.1` were tagged, and
-their GitHub Releases and GHCR images published, but each was withdrawn before Maven Central when a
-final review found fixes; 0.14.2 replaced both. The inventory and checklist below were written for
-0.10.0 and remain the procedure of record for every release since. Every version source a release
-touches is checked by [`check-release-version.sh`](../scripts/check-release-version.sh) — run the
-guard with the intended tag before any release workflow dispatch:
+The **currently released line is 0.16.0** (2026-12-15), the first release to publish `agent-core`.
+0.15.1's tag and GitHub Release were published but its manual Maven Central publish was not run, so
+Central went from 0.15.0 straight to 0.16.0. `v0.14.0` and `v0.14.1` were tagged, and their GitHub
+Releases and GHCR images published, but each was withdrawn before Maven Central when a final review
+found fixes; 0.14.2 replaced both. The inventory and checklist below were written for 0.10.0 and
+remain the procedure of record for every release since. Every version source a release touches is
+checked by [`check-release-version.sh`](../scripts/check-release-version.sh) — run the guard with
+the intended tag before any release workflow dispatch:
 
 ```sh
 bash scripts/check-release-version.sh v0.16.0
@@ -16,6 +15,74 @@ bash scripts/check-release-version.sh v0.16.0
 
 Substitute the tag being cut. The published evidence for each release is recorded under
 [Release evidence](#release-evidence--published-2026-08-04) below, 0.11.0's alongside 0.10.0's.
+
+## Release evidence — published 2026-12-15 (0.16.0)
+
+Tag `v0.16.0` is annotated object `42ac6f7`, on commit `f9afa1f` (the merge of #85), cut after all
+five workflows passed on that commit. Every hash below is the published artifact's own, read back
+from the release and the registry rather than from a local build.
+
+The tag followed a pre-tag review of `v0.15.1..main`. `protocol`, `log` and `client-sdk` main
+sources are unchanged since 0.15.1; the version guard passes; the preflight coordinate list includes
+`agent-core`, whose POM carries name, description, URL, licences, SCM and developers. The review
+found two documentation gaps, both fixed by #85: the changelog's Security section lacked the
+FreeMarker and Guava pins, and the artifact inventory lacked `agent-core`.
+
+### GitHub Release assets
+
+GitHub's server-side digest for each asset matches its published `.sha256` sidecar
+(`agent-artifacts.yml` run `49494006404`).
+
+| Asset | SHA-256 |
+|---|---|
+| `remoteble-agent-0.16.0-all.jar` | `16a95466922220b47f3afd381e2449feb76233c336a9787aa42dc6d1cfe911b0` |
+| `remoteble-agent-rs-linux-x86_64` | `eda76e8fcdde9813bba2955ceff2d27b8c3a9078c594d6e5a531980ff4b47e47` |
+| `remoteble-agent-rs-linux-aarch64` | `69f2b6b4d4cbb23acf812911a87a0c45d8ef8977a74a05163c3eba2332914c00` |
+| `remoteble-agent-rs-windows-x86_64.exe` | `aac10ba2458d909b6d997576f2562b85f1ce69577c1b3d1d57d0be48bfb4336a` |
+| `remoteble-agent-rs-macos-universal.app.zip` | `d92d7a78bc9cb585d5e3cd899bd7dbba8a61b1c3cd1aa47dc324957e83aa2ce3` |
+
+### Rust OCI image
+
+`ghcr.io/yahia-mohammad/remoteble-agent-rs`, tags `0.16.0`, `0.16`, `0`, `latest` and `sha-f9afa1f`;
+all five resolve to the same index (`agent-container.yml` run `49494006252`).
+
+| | Digest |
+|---|---|
+| **Manifest list (OCI index)** | `sha256:ecad09ca7e0d2d3a9bf67627b48afb185810bf675faf81c3f12c6b497f865673` |
+| `linux/amd64` | `sha256:b76f6dfc1c706ac383fc2abe2ae64910399913a07aa1dd2d30bef35197487c20` |
+| `linux/arm64` | `sha256:0a58bc73fd2b33508c46aa6a3d467eeff61bea33e3e6eba331d9f800626ef6a0` (plus the two Buildx attestation manifests) |
+
+### Maven Central
+
+Published by [`release.yml`](../.github/workflows/release.yml) (run `49494697284`, dispatched by
+the maintainer; it finished at 08:13:27 UTC, deployment `8bcf88cc-6131-41a6-bb93-dba004e0d124`),
+preceded by [`release-preflight.yml`](../.github/workflows/release-preflight.yml) (run
+`49494024842`): all 24 coordinates built (the 18 of 0.15.0 plus `agent-core` and its five platform
+artifacts), **136 detached signatures** with every POM signed, and the Portal credential check
+returning HTTP 200 with `{"published":false}`. The `client-sdk` and `agent-core` POMs report
+`Last-Modified: 08:20:30 GMT` and `08:20:29 GMT`; a poll of `repo1.maven.org` saw all 24 POMs at
+08:30:51 UTC.
+
+### Post-publish consumer resolution — 0.16.0
+
+Run 2026-12-15 against the **released** coordinates, all three pass:
+
+| Fixture | Task | Result |
+|---|---|---|
+| `consumer-tests/jvm` | `clean check` | ✅ |
+| `consumer-tests/android` | `clean checkDebugAarMetadata compileDebugKotlin`, at `compileSdk 36` | ✅ |
+| `consumer-tests/kmp` | `clean compileKotlinIosArm64`, `…SimulatorArm64`, `…MacosArm64` | ✅ |
+
+Each fixture now consumes `agent-core` alongside `client-sdk`. `mavenLocal()` was neutralized with
+`-Dmaven.repo.local` on an empty directory plus `--refresh-dependencies`, and the directory held
+**0 files** afterwards, so every artifact came from Central. The JVM closure resolves
+`client-sdk:0.16.0` → `client-sdk-jvm` and `agent-core:0.16.0` → `agent-core-jvm`, over
+`protocol`/`protocol-jvm` + `log`/`log-jvm`, all at `0.16.0`, on `ktor-client-okhttp` and
+`ktor-server-core` 3.5.1. The released `client-sdk-android`, `agent-core-android`,
+`protocol-android` and `log-android` AARs each declare `minCompileSdk=36`, read from the files
+downloaded from Central.
+
+---
 
 ## Release evidence — published 2026-10-06 (0.15.0)
 

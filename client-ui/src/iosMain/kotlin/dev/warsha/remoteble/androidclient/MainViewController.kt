@@ -4,6 +4,8 @@ import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import dev.warsha.remoteble.androidclient.model.EndpointStore
+import platform.Foundation.NSUserDefaults
 
 /**
  * Entry point the `ios-client` launcher shell calls into
@@ -13,7 +15,7 @@ import kotlinx.coroutines.SupervisorJob
  */
 fun MainViewController() = run {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val controller = RemoteBleController(scope)
+    val controller = RemoteBleController(scope, endpoints = UserDefaultsEndpointStore)
     current = controller
     pendingLink?.let { controller.offerPairing(it) }
     pendingLink = null
@@ -31,3 +33,12 @@ fun offerPairing(link: String) {
 // Main thread only, like everything SwiftUI calls into.
 private var current: RemoteBleController? = null
 private var pendingLink: String? = null
+
+/** The last agent address, in the app's own defaults. */
+private object UserDefaultsEndpointStore : EndpointStore {
+    private const val KEY = "agent-endpoint-url"
+
+    override fun load(): String? = NSUserDefaults.standardUserDefaults.stringForKey(KEY)
+
+    override fun save(url: String) = NSUserDefaults.standardUserDefaults.setObject(url, KEY)
+}

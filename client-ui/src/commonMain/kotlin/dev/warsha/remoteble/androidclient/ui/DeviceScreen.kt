@@ -411,6 +411,7 @@ private fun WriteRow(onWrite: (ByteArray) -> Unit) {
 @Composable
 private fun ConnectionPlaceholder(device: DeviceState) {
     val message = when {
+        device.connectionState is State.Disconnected && device.connectFailure != null -> device.connectFailure
         device.connectionState is State.Disconnected && device.everConnected ->
             "Disconnected. Tap ← Back to return to peripherals."
         device.connectionState is State.Disconnecting -> "Disconnecting…"

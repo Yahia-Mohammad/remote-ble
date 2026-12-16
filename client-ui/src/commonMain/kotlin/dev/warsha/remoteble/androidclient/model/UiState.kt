@@ -109,6 +109,8 @@ data class DeviceState(
     /** True once the link has reached [State.Connected] at least once — lets the UI tell
      *  "still connecting" apart from "dropped after connecting". */
     val everConnected: Boolean = false,
+    /** Why the last connect attempt failed, for the user; null while connecting or connected. */
+    val connectFailure: String? = null,
 ) {
     val isConnected: Boolean get() = connectionState is State.Connected
 

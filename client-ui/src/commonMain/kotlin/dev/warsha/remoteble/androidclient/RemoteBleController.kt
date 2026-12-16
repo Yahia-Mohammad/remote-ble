@@ -3,6 +3,7 @@ package dev.warsha.remoteble.androidclient
 import dev.warsha.remoteble.androidclient.ble.AgentConnection
 import dev.warsha.remoteble.androidclient.ble.PeripheralSession
 import dev.warsha.remoteble.androidclient.model.DiscoveredDevice
+import dev.warsha.remoteble.androidclient.model.EndpointStore
 import dev.warsha.remoteble.androidclient.model.UiState
 import dev.warsha.remoteble.androidclient.model.sortedNamedFirst
 import dev.warsha.remoteble.androidclient.model.PairingOffer
@@ -45,6 +46,7 @@ import kotlin.uuid.ExperimentalUuidApi
 @OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 class RemoteBleController(
     parentScope: CoroutineScope,
+    private val endpoints: EndpointStore = EndpointStore.None,
     connectionFactory: (CoroutineScope) -> AgentConnection = ::AgentConnection,
 ) {
 
@@ -70,7 +72,7 @@ class RemoteBleController(
 
     private val agent = connectionFactory(scope)
 
-    private val local = MutableStateFlow(Local())
+    private val local = MutableStateFlow(Local(agentUrl = endpoints.load()?.takeIf { it.isNotBlank() } ?: UiState.DEFAULT_AGENT_URL))
     private val active = MutableStateFlow<PeripheralSession?>(null)
     private var scanJob: Job? = null
     private var connectJob: Job? = null
@@ -102,6 +104,7 @@ class RemoteBleController(
     fun updateUrl(url: String) {
         // The pin belongs to the agent that was paired; an address typed by hand may be another.
         local.update { it.copy(agentUrl = url, agentFingerprint = it.agentFingerprint.takeIf { _ -> url == it.agentUrl }) }
+        endpoints.save(url)
     }
 
     /**
@@ -131,7 +134,7 @@ class RemoteBleController(
         local.update {
             it.copy(
                 discovered = emptyList(),
-                agentUrl = pairing.url,
+                agentUrl = pairing.url.also(endpoints::save),
                 agentToken = pairing.token.orEmpty(),
                 agentFingerprint = pairing.fingerprint,
                 pendingPairing = null,

@@ -2,6 +2,8 @@ package dev.warsha.remoteble.androidclient.ble
 
 import dev.warsha.remoteble.androidclient.model.DeviceState
 import dev.warsha.remoteble.client.RemotePeripheral
+import dev.warsha.remoteble.protocol.AgentException
+import dev.warsha.remoteble.protocol.ErrorKind
 import dev.warsha.remoteble.protocol.DeviceHandle
 import com.juul.kable.DiscoveredCharacteristic
 import com.juul.kable.DiscoveredService
@@ -54,6 +56,7 @@ class PeripheralSession(
     private val values = MutableStateFlow<Map<Uuid, ByteArray>>(emptyMap())
     private val subscribed = MutableStateFlow<Set<Uuid>>(emptySet())
     private val everConnected = MutableStateFlow(false)
+    private val connectFailure = MutableStateFlow<String?>(null)
     private val observeJobs = mutableMapOf<Uuid, Job>()
 
     val state: StateFlow<DeviceState> = combine(
@@ -61,9 +64,9 @@ class PeripheralSession(
         peripheral.services,
         values,
         subscribed,
-        everConnected,
-    ) { connectionState, services, values, subscribed, everConnected ->
-        DeviceState(handle, name, connectionState, services, values, subscribed, everConnected)
+        combine(everConnected, connectFailure, ::Pair),
+    ) { connectionState, services, values, subscribed, (everConnected, connectFailure) ->
+        DeviceState(handle, name, connectionState, services, values, subscribed, everConnected, connectFailure)
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
@@ -88,9 +91,10 @@ class PeripheralSession(
                 peripheral.connect()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // RemotePeripheral.connect already drove state back to Disconnected; the UI
-                // reads that. Nothing actionable to add here.
+            } catch (failure: Throwable) {
+                // RemotePeripheral.connect already drove state back to Disconnected. Say why, or the
+                // screen waits on "Discovering services…" for a link that is never coming.
+                connectFailure.value = describeConnectFailure(failure)
             }
         }
     }
@@ -181,4 +185,19 @@ class PeripheralSession(
             // Reads/disconnects can race a dropping link; the state flow already reflects it.
         }
     }
+}
+
+/**
+ * What the user can do about a failed connect. A busy peripheral names its holder when the agent
+ * shares it; anything else is most often a device that stopped advertising since the scan.
+ */
+internal fun describeConnectFailure(failure: Throwable): String {
+    val error = (failure as? AgentException)?.error
+    if (error?.kind == ErrorKind.PERIPHERAL_BUSY) {
+        val holder = error.holder?.let { it.clientId ?: it.principal }
+        return "Another client is connected to this peripheral" + (holder?.let { " ($it)" } ?: "") +
+            ". Disconnect it there, or try again when it is free."
+    }
+    val reason = error?.let { it.message ?: it.kind.name } ?: failure.message ?: "unknown error"
+    return "Could not connect: $reason. Go back, scan again, then connect."
 }

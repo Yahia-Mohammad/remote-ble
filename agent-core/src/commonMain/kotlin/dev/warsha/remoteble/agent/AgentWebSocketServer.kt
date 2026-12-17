@@ -10,12 +10,15 @@ import dev.warsha.remoteble.protocol.ProtocolVersionSelection
 import dev.warsha.remoteble.protocol.selectProtocolVersion
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.call
 import io.ktor.server.application.install
+import io.ktor.server.application.serverConfig
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.path
@@ -193,7 +196,7 @@ class AgentWebSocketServer(
         // Behind a TLS front, CIO only ever hears the relay, so it binds loopback and any free port.
         val listenHost = if (tls != null) LOOPBACK_HOST else host
         val listenPort = if (tls != null) 0 else port
-        val instance = engineScope.embeddedServer(CIO, host = listenHost, port = listenPort) {
+        val agentModule: Application.() -> Unit = {
             // Resolved first, in Setup, so the credential gate below and every route see the real
             // peer. Without a front, or for a connection no relay owns, it is simply the TCP peer.
             intercept(ApplicationCallPipeline.Setup) {
@@ -347,6 +350,24 @@ class AgentWebSocketServer(
                     }
                 }
             }
+        }
+        val instance = embeddedServer(
+            CIO,
+            serverConfig {
+                parentCoroutineContext = engineScope.coroutineContext
+                module { agentModule() }
+            },
+        ) {
+            connector {
+                host = listenHost
+                port = listenPort
+            }
+            // Stopping closes the accepted connections from this side, which leaves each in
+            // TIME_WAIT on the listening address for about 30 s. Without SO_REUSEADDR a host that
+            // stops and restarts its agent on the same port is refused it meanwhile
+            // (EADDRINUSE on macOS, with nothing listening). The JDK sets it on listeners by
+            // default; Kotlin/Native does not. It never lets two live listeners share a port.
+            reuseAddress = true
         }
         server = instance
         engineJob = engineScope

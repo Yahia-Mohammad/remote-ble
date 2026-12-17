@@ -28,6 +28,11 @@ protocol version: **1**.
 - **The demo apps forgot the agent address.** Every launch reset it to the default. The shared
   `:client-ui` now remembers the last address you entered or paired with (SharedPreferences on
   Android, `NSUserDefaults` on iOS). The auth token is still never stored.
+- **An embedded agent could not restart on its port for about 30 s.** On Kotlin/Native, stopping
+  an `agent-core` server that had served a client and starting it again on the same port failed
+  with `AgentBindException` ("Address already in use"), with nothing listening, until the closed
+  connections left TIME_WAIT. The listener now binds with `SO_REUSEADDR`, as JVM listeners
+  already did; a port held by a live listener is still refused.
 
 ## [0.16.0] - 2026-12-15
 

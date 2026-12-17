@@ -18,6 +18,13 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-18
+
+> A patch release. An `agent-core` server on Kotlin/Native can listen again on its port as soon as
+> it stops, and the demo apps report a failed connect and remember the agent address. The client
+> SDK, its API and the wire protocol (version **1**) are unchanged, and `agent-rs` is unchanged
+> apart from its version.
+
 ### Fixed
 
 - **The demo apps waited forever when a connect failed.** If another client held the peripheral
@@ -1068,6 +1075,7 @@ protocol version: **1**.
 - A normative, language-agnostic conformance spec
   ([docs/agent-conformance-spec.md](docs/agent-conformance-spec.md)).
 
+[0.16.1]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.16.1
 [0.16.0]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.16.0
 [0.15.1]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.15.1
 [0.15.0]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.15.0

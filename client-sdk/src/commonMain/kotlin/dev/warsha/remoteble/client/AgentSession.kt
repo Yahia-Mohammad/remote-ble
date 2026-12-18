@@ -341,7 +341,22 @@ class DefaultAgentSession(
         // the negotiated capability set from the agent's handshake reply.
         sessionScope.launch {
             transport.incoming.collect { bytes ->
-                when (val frame = codec.decode(bytes)) {
+                // A frame this client cannot decode is dropped, never thrown: an exception here
+                // escapes the session scope uncaught, which ends the app on Android and iOS. It
+                // takes only a newer agent sending an error kind or event this client predates,
+                // let alone a hostile one. A dropped reply fails its request by timeout instead.
+                val frame = try {
+                    codec.decode(bytes)
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    // The class, not the message: the message can quote agent-supplied text.
+                    Logger.warn(LogTags.SESSION) {
+                        "dropped an undecodable frame from the agent (${bytes.size} bytes, ${failure::class.simpleName})"
+                    }
+                    return@collect
+                }
+                when (frame) {
                     is Reply -> complete(frame.cid, frame.result)
                     is Event -> _events.emit(frame.event)
                     is ServerHello -> {

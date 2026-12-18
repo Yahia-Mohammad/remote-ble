@@ -449,6 +449,142 @@ class WebSocketEndToEndTest {
     }
 
     @Test
+    fun aBrowserOriginCannotOpenTheAgentEvenWithoutAToken() = runBlocking {
+        // A browser lets any page open a WebSocket to a loopback agent and always says where the
+        // page came from. On an agent without a token nothing else would stop that page driving
+        // the radio, so the Origin alone refuses the upgrade. The SDK's own client sends none,
+        // which every other test here relies on.
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
+        val port = server.resolvedPort
+        try {
+            assertFailsWith<Exception> {
+                httpClient.webSocketSession(urlString = "ws://localhost:$port/agent") {
+                    header(HttpHeaders.Origin, "https://attacker.example")
+                }
+            }
+            assertEquals(
+                HttpStatusCode.Forbidden,
+                httpClient.get("http://localhost:$port/agent") { header(HttpHeaders.Origin, "null") }.status,
+            )
+            val native = httpClient.webSocketSession(urlString = "ws://localhost:$port/agent")
+            native.close()
+        } finally {
+            server.stop()
+        }
+        Unit
+    }
+
+    @Test
+    fun aRateLimitedPeerIsRefusedEvenWithTheRightToken() = runBlocking {
+        // The limiter is asked before the credential. Asked only after a failure, it turned wrong
+        // guesses into 429s and still let the right guess upgrade, so guessing was unbounded.
+        val server = AgentWebSocketServer(port = 0, authToken = TOKEN, backend = FakeAgentBackend())
+            .also { it.startAndAwaitReady() }
+        val port = server.resolvedPort
+        try {
+            val endpoint = "http://localhost:$port/agent"
+            repeat(5) {
+                assertEquals(
+                    HttpStatusCode.Unauthorized,
+                    httpClient.get(endpoint) { header(HttpHeaders.Authorization, "Bearer guess-$it") }.status,
+                )
+            }
+            assertEquals(
+                HttpStatusCode.TooManyRequests,
+                httpClient.get(endpoint) { header(HttpHeaders.Authorization, "Bearer $TOKEN") }.status,
+            )
+        } finally {
+            server.stop()
+        }
+        Unit
+    }
+
+    @Test
+    fun theOperatorDashboardRefusesARateLimitedPeerEvenWithTheRightToken() = runBlocking {
+        val server = AgentWebSocketServer(
+            port = 0,
+            authToken = TOKEN,
+            operatorToken = "operator-secret",
+            monitor = AgentMonitor(),
+            backend = FakeAgentBackend(),
+        ).also { it.startAndAwaitReady() }
+        val port = server.resolvedPort
+        try {
+            val endpoint = "http://localhost:$port/api/state"
+            repeat(5) {
+                assertEquals(
+                    HttpStatusCode.Unauthorized,
+                    httpClient.get(endpoint) { header(HttpHeaders.Authorization, "Bearer guess-$it") }.status,
+                )
+            }
+            assertEquals(
+                HttpStatusCode.TooManyRequests,
+                httpClient.get(endpoint) { header(HttpHeaders.Authorization, "Bearer operator-secret") }.status,
+            )
+        } finally {
+            server.stop()
+        }
+        Unit
+    }
+
+    /** The status line the agent answers a hand-written upgrade request with. */
+    private fun rawUpgradeStatus(port: Int, path: String, vararg headers: String): String =
+        Socket("localhost", port).use { socket ->
+            socket.soTimeout = 5_000
+            val request = buildString {
+                append("GET $path HTTP/1.1\r\nHost: localhost:$port\r\nConnection: Upgrade\r\n")
+                append("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n")
+                headers.forEach { append(it).append("\r\n") }
+                append("\r\n")
+            }
+            socket.getOutputStream().apply { write(request.toByteArray()); flush() }
+            socket.getInputStream().bufferedReader().readLine().orEmpty()
+        }
+
+    @Test
+    fun theUpgradeGateCoversEveryRequestTheWebSocketRouteAccepts() = runBlocking {
+        // Routing decodes the path and reads `Upgrade` as a list, across repeated headers, so a
+        // gate that compared the raw path and the first header value missed requests the route
+        // still upgraded: no Origin refusal, and credentials checked with no limiter in front.
+        val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
+        val port = server.resolvedPort
+        try {
+            val spellings = listOf(
+                arrayOf("Upgrade: websocket"),
+                arrayOf("Upgrade: WebSocket"),
+                arrayOf("Upgrade: h2c, websocket"),
+            )
+            for (path in listOf("/agent", "/%61gent")) {
+                for (upgrade in spellings) {
+                    val asked = "$path ${upgrade.joinToString()}"
+                    assertTrue(
+                        rawUpgradeStatus(port, path, *upgrade).startsWith("HTTP/1.1 101"),
+                        "the route must accept this spelling for the refusal below to mean anything: $asked",
+                    )
+                    val status = rawUpgradeStatus(port, path, *upgrade, "Origin: https://attacker.example")
+                    assertTrue(status.startsWith("HTTP/1.1 403"), "expected 403 for $asked, got: $status")
+                }
+            }
+        } finally {
+            server.stop()
+        }
+        val tokened = AgentWebSocketServer(port = 0, authToken = TOKEN, backend = FakeAgentBackend())
+            .also { it.startAndAwaitReady() }
+        try {
+            val status = rawUpgradeStatus(
+                tokened.resolvedPort,
+                "/%61gent",
+                "Upgrade: h2c, websocket",
+                "Authorization: Bearer guess",
+            )
+            assertTrue(status.startsWith("HTTP/1.1 401"), "a wrong token must be refused before the upgrade, got: $status")
+        } finally {
+            tokened.stop()
+        }
+        Unit
+    }
+
+    @Test
     fun withNoOperatorTokenTheDashboardIsAbsentRatherThanUnauthorized() = runBlocking {
         // The distinction matters and is easy to lose: 404 means the routes were never registered,
         // 401 means they exist and are guarded. This is the mobile agent's shipped default — no

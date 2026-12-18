@@ -670,6 +670,10 @@ private val UpgradeAdmitted: AttributeKey<Unit> = AttributeKey("RemoteBleUpgrade
 /**
  * Who this call came from: the peer a [TlsFront] relayed it for, otherwise the TCP peer itself.
  * Use this, never `request.origin`, for any decision about the peer.
+ *
+ * The host is the peer's IP address, never its name. `remoteHost` resolves the address in reverse
+ * DNS, whose answer the network controls: a LAN host named `127.lan` would pass the loopback test
+ * that opens the dashboard and exempts a peer from the global failed-auth budget.
  */
 internal val ApplicationCall.peer: PeerAddress
-    get() = attributes.getOrNull(PeerAttribute) ?: request.origin.let { PeerAddress(it.remoteHost, it.remotePort) }
+    get() = attributes.getOrNull(PeerAttribute) ?: request.origin.let { PeerAddress(it.remoteAddress, it.remotePort) }

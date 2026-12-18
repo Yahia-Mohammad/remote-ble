@@ -34,6 +34,9 @@ protocol version: **1**.
   ask it first, on the client upgrade, the operator header and the dashboard. While a peer, or the
   agent as a whole, is over its budget, even the right credential gets `429` until the window
   passes; sessions already open are unaffected.
+- **The Kotlin agent no longer trusts a peer's reverse-DNS name.** It identified a cleartext peer
+  by the name its address resolved to, which the network controls, so a LAN host named `127.lan`
+  passed the dashboard's loopback-only gate. It now uses the peer's IP address.
 - **Phone agents require a strong token.** They accepted any non-blank token, so a PIN-length one
   could be guessed from the same Wi-Fi. They now start with a random 122-bit token, offer
   **Generate token**, and refuse a client or operator token shorter than 16 characters. The desktop

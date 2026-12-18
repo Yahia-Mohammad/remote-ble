@@ -32,6 +32,11 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.ref }}
 
+      # The jobs that run Gradle with the signing key check the wrapper jar themselves: the ref
+      # they build is whatever was asked for, which need not have passed build.yml.
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
       - name: Verify tag matches VERSION_NAME
         # Through env, never pasted into the script: a ref name may contain shell syntax.
         env:

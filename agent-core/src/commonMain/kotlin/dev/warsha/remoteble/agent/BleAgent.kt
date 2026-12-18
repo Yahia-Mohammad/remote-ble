@@ -982,6 +982,11 @@ class BleAgent(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             backend.observe(device, op.char)
                 .onEach { value ->
+                    // Kable keeps an observation across a dropped link and re-subscribes when the
+                    // peripheral reconnects, and an unsolicited drop leaves the peripheral mapped.
+                    // Once the lease passes to another client, that client's notifications would
+                    // reach this one, so a stream ends as soon as this client no longer holds it.
+                    if (registry.ownerOf(device.value) != clientKey) throw ObservationLeaseLostException()
                     // Notifications are ordered payloads, not safely coalescible. If the
                     // transport remains blocked, retire this affected stream rather than holding
                     // an unbounded producer chain or silently discarding an arbitrary suffix.
@@ -994,7 +999,10 @@ class BleAgent(
                 // A subscription failure ends this stream, not the agent. Log it rather than
                 // swallowing silently; the client sees notifications stop and can re-subscribe.
                 .catch {
-                    if (it is NotificationOverflowException) {
+                    if (it is ObservationLeaseLostException) {
+                        observer.onClientLog(clientId, "observe #$subId ended: device no longer held")
+                        Logger.info(LogTags.ENGINE) { "observe ended on lease loss [c=$clientId subId=$subId]" }
+                    } else if (it is NotificationOverflowException) {
                         observer.onClientLog(clientId, "observe #$subId terminated: client too slow")
                         Logger.warn(LogTags.ENGINE) { "observe terminated on output overflow [c=$clientId subId=$subId]" }
                     } else {
@@ -1200,6 +1208,8 @@ class BleAgent(
     }
 
     private class NotificationOverflowException : Exception()
+
+    private class ObservationLeaseLostException : Exception()
 
     companion object {
         /**

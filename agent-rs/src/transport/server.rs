@@ -2041,6 +2041,8 @@ impl AgentServer {
                         "warm lease resumed, skipping connect [dev={}]",
                         device.value
                     );
+                    // The backend still names the retired connection as the link's holder.
+                    backend.rebind(&device, event_tx.clone());
                     // The backend emits this on a real connect; on the skip path it is ours to
                     // send, so a resuming client sees the same thing either way.
                     let _ = event_tx
@@ -3877,6 +3879,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_resumed_warm_lease_receives_its_notifications() {
+        // A resume skips `connect`, so the backend would still name the retired connection as the
+        // link's holder. A pump delivers only to the holder: left unmoved, every observation a
+        // resuming client starts would end at its first notification.
+        let harness = ScanWsHarness::new(ScanConcurrencyMode::Multiplexed, Duration::from_secs(30));
+        let device = DeviceHandle {
+            value: "dev-1".into(),
+        };
+
+        let mut first = harness.client("rble", &[], &[]).await;
+        send_command(
+            &mut first.ws,
+            1,
+            Op::Connect {
+                device: device.clone(),
+            },
+        )
+        .await;
+        assert!(matches!(
+            recv_reply(&mut first.ws).await,
+            OpResult::Ok { .. }
+        ));
+        first.close().await;
+
+        let mut resumed = harness.client("rble", &[], &[]).await;
+        send_command(
+            &mut resumed.ws,
+            1,
+            Op::Connect {
+                device: device.clone(),
+            },
+        )
+        .await;
+        assert!(matches!(
+            recv_reply(&mut resumed.ws).await,
+            OpResult::Ok { .. }
+        ));
+        send_command(
+            &mut resumed.ws,
+            2,
+            Op::ObserveStart {
+                sub_id: 9,
+                device: device.clone(),
+                char: CharRef {
+                    service: "180d".into(),
+                    characteristic: "2a37".into(),
+                    instance: 0,
+                },
+            },
+        )
+        .await;
+        assert!(matches!(
+            recv_reply(&mut resumed.ws).await,
+            OpResult::Ok { .. }
+        ));
+        assert_eq!(
+            harness.fake.connects.load(Ordering::Relaxed),
+            1,
+            "this must be a warm resume for the check below to mean anything"
+        );
+
+        let holder = harness.fake.holders.lock().get("dev-1").cloned();
+        let observer = harness.fake.observation_senders.lock().last().cloned();
+        assert_eq!(
+            crate::ble::backend::notification_gate(
+                holder.as_ref(),
+                &observer.expect("the backend was asked to observe")
+            ),
+            crate::ble::backend::NotificationGate::Deliver,
+            "the resuming connection must hold the link its observation delivers on"
+        );
+        resumed.close().await;
+    }
+
+    #[tokio::test]
     async fn a_lease_whose_radio_link_dropped_still_reconnects() {
         // The complement, so the skip above cannot silently swallow a genuine reconnect: after the
         // radio drops, the lease survives its own grace window but the link is down, and the next
@@ -4760,6 +4837,9 @@ mod tests {
         descriptor_writes: Mutex<Vec<(DescRef, Vec<u8>)>>,
         /// The backend-level capabilities to report; none unless a test sets them.
         backend_capabilities: Mutex<Vec<String>>,
+        /// The event channel holding each device's link, as the real backend tracks it.
+        holders: Mutex<HashMap<String, mpsc::Sender<AgentEvent>>>,
+        observation_senders: Mutex<Vec<mpsc::Sender<AgentEvent>>>,
     }
 
     /// Holds the reader pending forever while every writer attempt fails. This models a socket
@@ -4821,11 +4901,17 @@ mod tests {
         }
         async fn connect(
             &self,
-            _device: &DeviceHandle,
-            _tx: mpsc::Sender<AgentEvent>,
+            device: &DeviceHandle,
+            tx: mpsc::Sender<AgentEvent>,
         ) -> Result<(), AgentError> {
             self.connects.fetch_add(1, Ordering::Relaxed);
+            self.holders.lock().insert(device.value.clone(), tx);
             Ok(())
+        }
+        fn rebind(&self, device: &DeviceHandle, tx: mpsc::Sender<AgentEvent>) {
+            if let Some(holder) = self.holders.lock().get_mut(&device.value) {
+                *holder = tx;
+            }
         }
         async fn disconnect(&self, _device: &DeviceHandle) -> Result<(), AgentError> {
             self.disconnects.fetch_add(1, Ordering::Relaxed);
@@ -4884,9 +4970,10 @@ mod tests {
             stream: StreamKey,
             _device: &DeviceHandle,
             _char: &CharRef,
-            _tx: mpsc::Sender<AgentEvent>,
+            tx: mpsc::Sender<AgentEvent>,
         ) -> Result<(), AgentError> {
             self.observations.lock().push(stream);
+            self.observation_senders.lock().push(tx);
             Ok(())
         }
         async fn stop_observe(&self, stream: StreamKey) -> Result<(), AgentError> {

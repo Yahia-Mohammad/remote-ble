@@ -101,6 +101,15 @@ fun main(args: Array<String>) {
     app.koin.get<ConnectionWatcher>().start()
 
     val auth = if (config.authToken != null || config.namedCredentials.isNotEmpty()) "bearer-token required" else "no auth"
+    // Warned rather than refused, so an existing short token keeps working; the phone agents,
+    // which always listen on the network, refuse one outright.
+    val shortSecrets = listOfNotNull(config.authToken, config.operatorToken) + config.namedCredentials.values
+    if (shortSecrets.any { it.length < MIN_AGENT_TOKEN_LENGTH }) {
+        Logger.warn(LogTags.AGENT) {
+            "a configured token is shorter than $MIN_AGENT_TOKEN_LENGTH characters and can be guessed " +
+                "from the network; use a long random one"
+        }
+    }
     val host = System.getProperty("os.name") ?: "jvm"
     val radio = if (simulationProfile == null) "Kable engine on $host" else "simulation profile (${simulationProfile.peripherals.size} peripherals)"
     val scheme = if (tlsFront.front != null) "wss" else "ws"

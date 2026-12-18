@@ -79,6 +79,12 @@ impl<'de> serde::Deserialize<'de> for SignedBytesBuf {
     }
 }
 
+/// Upper bound on the capacity reserved from a sequence's declared length. That length comes from
+/// the peer's CBOR header and is untrusted: reserving it as given lets a 9-byte header request
+/// 2^62 bytes, which aborts the process. Payloads this agent accepts are far smaller, and a longer
+/// genuine sequence still decodes, only growing the vector as elements arrive.
+const MAX_PREALLOCATED_BYTES: usize = 4096;
+
 struct ByteSeqVisitor;
 
 impl<'de> Visitor<'de> for ByteSeqVisitor {
@@ -89,7 +95,7 @@ impl<'de> Visitor<'de> for ByteSeqVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-        let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+        let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(MAX_PREALLOCATED_BYTES));
         while let Some(v) = seq.next_element::<i64>()? {
             out.push(v as u8);
         }

@@ -27,12 +27,16 @@ jobs:
     runs-on: ubuntu-latest # must match release.yml
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ inputs.ref }}
 
       - name: Verify tag matches VERSION_NAME
-        run: bash scripts/check-release-version.sh "${{ inputs.ref }}"
+        # Through env, never pasted into the script: a ref name may contain shell syntax.
+        env:
+          TAG: ${{ inputs.ref }}
+        run: bash scripts/check-release-version.sh "$TAG"
 
       # Presence only. Never echo a secret: a length is enough to tell "set" from "empty", and an
       # empty secret is indistinguishable from an unset one at the point of use.
@@ -56,16 +60,16 @@ jobs:
           [ "$missing" -eq 0 ] || { echo "::error::One or more release secrets are unset"; exit 1; }
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: "17"
           distribution: temurin
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Cache Gradle
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.gradle/caches

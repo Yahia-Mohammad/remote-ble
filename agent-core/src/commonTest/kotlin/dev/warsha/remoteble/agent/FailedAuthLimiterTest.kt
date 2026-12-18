@@ -78,4 +78,21 @@ class FailedAuthLimiterTest {
         repeat(3) { index -> limiter.recordFailure("peer-$index") }
         assertFalse(limiter.admit("peer-new").allowed, "a fresh address must not bypass the global ceiling")
     }
+
+    @Test
+    fun aSpentGlobalBudgetDoesNotLockOutLoopbackPeers() {
+        // Anyone on the network can spend the global budget. Were it to bind loopback too, a
+        // stranger could keep the clients on the agent's own host out for as long as it liked.
+        val limiter = FailedAuthLimiter(maxFailuresPerPeer = 2, maxFailuresGlobal = 3)
+        repeat(3) { index -> limiter.recordFailure("10.0.0.$index") }
+        assertFalse(limiter.admit("10.0.0.9").allowed, "the global budget must be spent for this to mean anything")
+
+        for (local in listOf("127.0.0.1", "::1", "::ffff:127.0.0.1")) {
+            assertTrue(limiter.admit(local).allowed, "$local is on this host")
+        }
+        // The exemption is from the global budget only: a local peer's own guesses still run out.
+        repeat(2) { assertTrue(limiter.recordFailure("127.0.0.1").allowed, "a local guess is still counted") }
+        assertFalse(limiter.admit("127.0.0.1").allowed)
+        assertTrue(limiter.admit("::1").allowed, "another local address keeps its own budget")
+    }
 }

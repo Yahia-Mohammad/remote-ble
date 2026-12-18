@@ -634,6 +634,15 @@ impl Default for AuthFailureLimiter {
 }
 
 impl AuthFailureState {
+    /// Whether the global budget refuses `peer`. It never binds a loopback peer: it bounds
+    /// guessing spread over many addresses, and anyone on the network can spend it, so bound by
+    /// it the clients on the agent's own host would be locked out by a stranger. A loopback peer
+    /// still has its own budget, and its wrong guesses still count toward the global one.
+    fn globally_limited(&self, peer: IpAddr) -> bool {
+        // Canonical first: a dual-stack listener reports an IPv4 loopback peer as `::ffff:127.x`.
+        self.global_failures >= MAX_AUTH_FAILURES_GLOBAL && !peer.to_canonical().is_loopback()
+    }
+
     fn roll_window(&mut self, now: Instant) {
         if now.duration_since(self.window_started) >= AUTH_FAILURE_WINDOW {
             self.window_started = now;
@@ -648,13 +657,14 @@ impl AuthFailureLimiter {
     /// Whether `peer` may try a credential at all, asked **before** the credential is checked.
     /// Asking only after a failure would refuse wrong guesses while still accepting the right
     /// one, so a peer over its budget could keep guessing at full speed. The cost: a peer over
-    /// its budget, or every peer while the global budget is spent, is refused even with the
-    /// right credential until the window passes. Records nothing, since no credential is read.
+    /// its budget, or every peer off this host while the global budget is spent, is refused even
+    /// with the right credential until the window passes. Records nothing, since no credential
+    /// is read.
     fn admit(&self, peer: IpAddr) -> AuthFailureDecision {
         let now = Instant::now();
         let mut state = self.state.lock();
         state.roll_window(now);
-        let global_limited = state.global_failures >= MAX_AUTH_FAILURES_GLOBAL;
+        let global_limited = state.globally_limited(peer);
         let global_last_log = state.global_last_limited_log;
         let should_log = match state.peers.get_mut(&peer) {
             Some(entry) if global_limited || entry.failures >= MAX_AUTH_FAILURES_PER_PEER => {
@@ -710,7 +720,7 @@ impl AuthFailureLimiter {
                 },
             );
         }
-        let global_limited = state.global_failures >= MAX_AUTH_FAILURES_GLOBAL;
+        let global_limited = state.globally_limited(peer);
         let entry = state.peers.get_mut(&peer).expect("peer inserted above");
         entry.last_seen = now;
         if global_limited || entry.failures >= MAX_AUTH_FAILURES_PER_PEER {
@@ -2474,6 +2484,38 @@ mod tests {
         assert!(
             AgentServer::admit(&right, other, &credentials, &revoked, None, &limiter).is_ok(),
             "another peer is unaffected while the global budget lasts"
+        );
+    }
+
+    /// Anyone on the network can spend the global budget. Were it to bind loopback too, a
+    /// stranger could keep the clients on the agent's own host out for as long as it liked.
+    #[test]
+    fn a_spent_global_budget_does_not_lock_out_loopback_peers() {
+        let limiter = AuthFailureLimiter::default();
+        for index in 0..MAX_AUTH_FAILURES_GLOBAL {
+            let remote = IpAddr::from([198, 51, 100, index as u8]);
+            assert!(limiter.record_failure(remote).allowed);
+        }
+        assert!(
+            !limiter.admit("192.0.2.9".parse().unwrap()).allowed,
+            "the global budget must be spent for this to mean anything"
+        );
+
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        for address in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            assert!(
+                limiter.admit(address.parse().unwrap()).allowed,
+                "{address} is on this host"
+            );
+        }
+        // The exemption is from the global budget only: a local peer's own guesses still run out.
+        for _ in 0..MAX_AUTH_FAILURES_PER_PEER {
+            assert!(limiter.record_failure(local).allowed);
+        }
+        assert!(!limiter.admit(local).allowed);
+        assert!(
+            limiter.admit("::1".parse().unwrap()).allowed,
+            "another local address keeps its own budget"
         );
     }
 

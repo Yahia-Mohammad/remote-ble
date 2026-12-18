@@ -13,8 +13,13 @@ import kotlinx.atomicfu.locks.synchronized
  * A caller asks [admit] **before** checking a credential and [recordFailure] after a wrong one.
  * Asking only after a failure would refuse wrong guesses while still accepting the right one, so a
  * peer over its budget could keep guessing at full speed. The cost is that a peer over its budget,
- * or every peer while the global budget is spent, is refused even with the right credential until
- * the window passes; sessions already open are unaffected.
+ * or every peer off this host while the global budget is spent, is refused even with the right
+ * credential until the window passes; sessions already open are unaffected.
+ *
+ * The global budget does not bind a loopback peer. It bounds guessing spread over many addresses,
+ * and anyone on the network can spend it; bound by it, the clients on the agent's own host would
+ * be locked out by a stranger. A loopback peer still has its own budget, and its wrong guesses
+ * still count toward the global one.
  */
 internal class FailedAuthLimiter(
     private val maxPeers: Int = MAX_TRACKED_PEERS,
@@ -47,7 +52,7 @@ internal class FailedAuthLimiter(
         val current = now()
         rollWindow(current)
         val state = peers[peer]
-        if (globalFailures < maxFailuresGlobal && (state?.failures ?: 0) < maxFailuresPerPeer) {
+        if (!globallyLimited(peer) && (state?.failures ?: 0) < maxFailuresPerPeer) {
             return@synchronized Decision(allowed = true, shouldLog = false)
         }
         val lastLog = state?.lastLimitedLog ?: globalLastLimitedLog
@@ -68,7 +73,7 @@ internal class FailedAuthLimiter(
             Peer(failures = 0, lastSeen = current, lastLimitedLog = null).also { peers[peer] = it }
         }
         state.lastSeen = current
-        if (globalFailures >= maxFailuresGlobal || state.failures >= maxFailuresPerPeer) {
+        if (globallyLimited(peer) || state.failures >= maxFailuresPerPeer) {
             val shouldLog = state.lastLimitedLog?.let { current - it >= windowMillis } ?: true
             if (shouldLog) state.lastLimitedLog = current
             return@synchronized Decision(allowed = false, shouldLog = shouldLog)
@@ -77,6 +82,9 @@ internal class FailedAuthLimiter(
         globalFailures++
         Decision(allowed = true, shouldLog = true)
     }
+
+    // Caller holds [lock].
+    private fun globallyLimited(peer: String): Boolean = globalFailures >= maxFailuresGlobal && !peer.isLoopback()
 
     private fun rollWindow(current: Long) {
         if (current - windowStarted >= windowMillis) {

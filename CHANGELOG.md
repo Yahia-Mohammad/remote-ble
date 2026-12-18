@@ -33,7 +33,8 @@ protocol version: **1**.
   over its budget got `429` for wrong guesses and still got in with the right one. Both agents now
   ask it first, on the client upgrade, the operator header and the dashboard. While a peer, or the
   agent as a whole, is over its budget, even the right credential gets `429` until the window
-  passes; sessions already open are unaffected.
+  passes; sessions already open are unaffected. The agent-wide budget does not bind loopback
+  peers, so guesses from the network cannot lock out the clients on the agent's own host.
 - **The Kotlin agent no longer trusts a peer's reverse-DNS name.** It identified a cleartext peer
   by the name its address resolved to, which the network controls, so a LAN host named `127.lan`
   passed the dashboard's loopback-only gate. It now uses the peer's IP address.

@@ -256,9 +256,12 @@ is `WebSocketAgentTransport.authToken`.
 Repeated failed upgrades are bounded by a fixed-memory `FailedAuthLimiter` (per-peer and global
 ceilings with least-recently-seen eviction, so spoofed source addresses can't grow an unbounded
 map). The limiter is asked **before** the credential is read: a peer past its ceiling, or every
-peer while the global ceiling is spent, gets `429 Too Many Requests` even with the right
-credential until the window passes, with rate-limited denial logs. Sessions already open are
-unaffected.
+peer off the agent's host while the global ceiling is spent, gets `429 Too Many Requests` even
+with the right credential until the window passes, with rate-limited denial logs. Sessions already
+open are unaffected. The global ceiling does not bind a loopback peer, which keeps only its own:
+anyone on the network can spend the global one, and it must not lock out the clients on the
+agent's own host. Behind a reverse proxy on that host every client arrives from loopback, so they
+all share that one per-peer ceiling.
 
 The same interceptor refuses, with `403 Forbidden` and whatever the credential, any upgrade that
 carries an `Origin` header. A browser sends one on every WebSocket it opens and lets any page open

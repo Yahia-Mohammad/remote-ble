@@ -28,7 +28,10 @@ Understanding what RemoteBLE does and does not protect helps scope reports:
 - **Transport auth is a single optional bearer token**
   (`REMOTE_BLE_TOKEN` / `WebSocketAgentTransport.authToken`), enforced at the
   WebSocket handshake (a wrong/missing token is rejected with `401` before the
-  connection upgrades). On the client the token is supplied through a **suspend
+  connection upgrades). Repeated wrong tokens put the peer over a rate limit, and
+  while it is over, even the right token is refused. An upgrade carrying a browser
+  `Origin` header is always refused, so a web page cannot drive a loopback agent
+  that has no token. On the client the token is supplied through a **suspend
   provider** invoked per connection attempt (never cached), so an embedder can back it
   with short-lived/rotating credentials that refresh on reconnect. This is deliberately
   "a hook, not a framework" — richer identity/authorization is left to the embedding

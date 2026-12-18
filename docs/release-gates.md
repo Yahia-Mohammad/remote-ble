@@ -17,9 +17,13 @@ disclosed advisories and leaked historical secrets cannot wait for the next code
 | Rust advisories and licenses | `cargo audit` and `cargo deny` under [`agent-rs/deny.toml`](../agent-rs/deny.toml) | PR, `main`, manual, weekly |
 | SBOM | Anchore Syft emits an SPDX JSON source SBOM and archives it as a workflow artifact | PR, `main`, manual, weekly |
 
-Dependabot tracks Gradle, Cargo, and GitHub Actions dependencies weekly in
-[`.github/dependabot.yml`](../.github/dependabot.yml). The dependency-review gate covers changes to
-the JVM/Gradle dependency graph; Cargo has the additional advisory and license policy above.
+Dependabot moves the GitHub Actions pins forward monthly; every action is pinned to a full commit
+SHA, so a retagged action cannot change what runs. Its Gradle and Cargo version updates are paused
+in [`.github/dependabot.yml`](../.github/dependabot.yml). The Gradle wrapper is checked twice: its
+jar by `wrapper-validation` in `build.yml` and in the two workflows that run Gradle with the
+signing key, and its distribution by `distributionSha256Sum`. The dependency-review gate covers
+changes to the JVM/Gradle dependency graph; Cargo has the additional advisory and license policy
+above.
 
 ## Deliberate boundaries
 

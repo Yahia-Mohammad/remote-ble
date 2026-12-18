@@ -255,7 +255,19 @@ is `WebSocketAgentTransport.authToken`.
 
 Repeated failed upgrades are bounded by a fixed-memory `FailedAuthLimiter` (per-peer and global
 ceilings with least-recently-seen eviction, so spoofed source addresses can't grow an unbounded
-map); a peer past its ceiling gets `429 Too Many Requests`, with rate-limited denial logs. Only one
+map). The limiter is asked **before** the credential is read: a peer past its ceiling, or every
+peer while the global ceiling is spent, gets `429 Too Many Requests` even with the right
+credential until the window passes, with rate-limited denial logs. Sessions already open are
+unaffected.
+
+The same interceptor refuses, with `403 Forbidden` and whatever the credential, any upgrade that
+carries an `Origin` header. A browser sends one on every WebSocket it opens and lets any page open
+one to a loopback agent, where an agent without a token would otherwise let that page drive the
+radio. The SDK's clients send none, and neither do most native WebSocket libraries; one that adds
+an `Origin` by default (Starscream and React Native do) has to be told not to.
+
+The phone agents start with a random token and refuse one shorter than 16 characters
+(`MIN_AGENT_TOKEN_LENGTH`); the desktop agents accept a shorter one but warn at startup. Only one
 live WebSocket generation is permitted per `(principal, stable client id)` — a duplicate is refused
 (conformance `LEASE-DUPLICATE-01`). A reconnect waits up to two seconds for the previous session to
 end before it counts as a duplicate, so a client that closes and immediately reopens is not refused.
@@ -829,8 +841,9 @@ Every dashboard route requires the operator credential, never a client credentia
 the standard Basic-auth prompt with username `operator` and the operator token as its password;
 scripts may send `Authorization: Bearer <operator-token>`. This protects client addresses, device
 names/handles, ownership, and activity from LAN readers. Wrong-credential attempts (not the normal
-first-leg challenge) are throttled by a dedicated `FailedAuthLimiter`, so the management plane is
-brute-force-bounded independently of the client-upgrade plane.
+first-leg challenge) are throttled by a dedicated `FailedAuthLimiter`, asked before the credential
+as on the client plane, so the management plane is brute-force-bounded independently of the
+client-upgrade plane.
 
 `AgentMonitor` is a thread-safe (atomicfu-locked, not JVM `synchronized`), in-memory store
 updated from two sides: `AgentWebSocketServer` reports client connect/disconnect (id +

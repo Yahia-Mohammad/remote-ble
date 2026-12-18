@@ -18,6 +18,47 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+### Security
+
+- **`agent-rs`: one write could abort the agent.** A `write` or descriptor write whose value
+  declared a huge length in its CBOR header made the agent reserve that much memory before reading
+  it, and a 9-byte header aborted the process for every client. The reservation is now capped; a
+  frame like that is refused as undecodable.
+- **Both agents refuse WebSocket upgrades from a web page.** Browsers let any page open a
+  WebSocket to a loopback agent, and on one without a token nothing stopped that page scanning,
+  connecting and writing. An upgrade that carries an `Origin` header is now refused with `403`,
+  with or without a token. The SDK's clients send none; a client built on a library that adds one
+  by default (Starscream and React Native do) has to turn that off.
+- **The failed-auth limiter now limits.** It was asked only after a wrong credential, so a peer
+  over its budget got `429` for wrong guesses and still got in with the right one. Both agents now
+  ask it first, on the client upgrade, the operator header and the dashboard. While a peer, or the
+  agent as a whole, is over its budget, even the right credential gets `429` until the window
+  passes; sessions already open are unaffected.
+- **Phone agents require a strong token.** They accepted any non-blank token, so a PIN-length one
+  could be guessed from the same Wi-Fi. They now start with a random 122-bit token, offer
+  **Generate token**, and refuse a client or operator token shorter than 16 characters. The desktop
+  agents keep accepting a short token but warn about it at startup.
+- **A notification stream could reach the next holder's client.** After a client's link dropped
+  and its lease passed to another client, its old stream could carry the new holder's
+  notifications (Kable re-subscribes on reconnect; on BlueZ, btleplug's stream outlives the link).
+  Both agents now end a stream once its client no longer holds the device, and `agent-rs` also
+  ends a device's streams on an explicit disconnect.
+- **The client SDK no longer crashes on an undecodable frame.** A frame the client could not decode
+  (from a newer agent using an error kind or event the client predates, or from a hostile one)
+  escaped the session uncaught, which ended the app on Android and iOS and wedged the session on
+  the JVM. It is now logged and dropped; a dropped reply fails its request by timeout.
+- **CI.** Every action is pinned to a full commit SHA and the gitleaks image to a digest, no
+  checkout leaves its token in `.git/config`, ref names reach scripts through the environment
+  rather than being pasted into them, the Gradle wrapper jar is validated and its distribution
+  checksummed, and Dependabot moves the action pins forward.
+
+### Fixed
+
+- **`agent-rs`: a resumed lease is told when its link drops.** A client that reconnected within
+  the transport grace resumes its lease without reconnecting the radio, and the agent went on
+  reporting that device's unsolicited drop to the connection that had gone. The resuming
+  connection now takes over the device's events.
+
 ## [0.16.1] - 2026-12-18
 
 > A patch release. An `agent-core` server on Kotlin/Native can listen again on its port as soon as

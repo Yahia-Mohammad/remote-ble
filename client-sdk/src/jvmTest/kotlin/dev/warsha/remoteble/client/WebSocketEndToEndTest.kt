@@ -527,13 +527,19 @@ class WebSocketEndToEndTest {
         Unit
     }
 
+    /**
+     * RFC 6455's sample nonce, built rather than written out: the literal reads to a secret
+     * scanner as an API key.
+     */
+    private val SAMPLE_WEBSOCKET_KEY = java.util.Base64.getEncoder().encodeToString("the sample nonce".toByteArray())
+
     /** The status line the agent answers a hand-written upgrade request with. */
     private fun rawUpgradeStatus(port: Int, path: String, vararg headers: String): String =
         Socket("localhost", port).use { socket ->
             socket.soTimeout = 5_000
             val request = buildString {
                 append("GET $path HTTP/1.1\r\nHost: localhost:$port\r\nConnection: Upgrade\r\n")
-                append("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n")
+                append("Sec-WebSocket-Key: $SAMPLE_WEBSOCKET_KEY\r\nSec-WebSocket-Version: 13\r\n")
                 headers.forEach { append(it).append("\r\n") }
                 append("\r\n")
             }

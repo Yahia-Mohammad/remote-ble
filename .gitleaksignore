@@ -1,0 +1,3 @@
+# RFC 6455's sample nonce (base64 of "the sample nonce") in a test's hand-written upgrade request,
+# not a secret. Later commits build it at runtime; this commit already carries the literal.
+6f4a4aa72a61042191f610ed387299704c868e31:client-sdk/src/jvmTest/kotlin/dev/warsha/remoteble/client/WebSocketEndToEndTest.kt:generic-api-key:536

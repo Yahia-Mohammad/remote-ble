@@ -139,6 +139,17 @@ private suspend fun ApplicationCall.requireOperator(
                 }
         }
     val candidate = bearer ?: basic
+    // Asked before the credential, so a peer over its budget is refused even when it guesses right.
+    if (candidate != null) {
+        val admission = authLimiter.admit(peer.host)
+        if (!admission.allowed) {
+            if (admission.shouldLog) {
+                Logger.warn(LogTags.SERVER) { "operator rejected: authentication rate limited (429)" }
+            }
+            respond(HttpStatusCode.TooManyRequests)
+            return false
+        }
+    }
     if (candidate != null && credentials.authenticate("Bearer $candidate") != null) return true
     // Only a *provided but wrong* credential is a brute-force attempt worth rate-limiting; a missing
     // credential is the normal first leg of the Basic challenge and must not lock out an operator.

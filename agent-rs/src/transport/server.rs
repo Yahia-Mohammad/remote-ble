@@ -605,6 +605,7 @@ struct AuthFailureLimiter {
 struct AuthFailureState {
     window_started: Instant,
     global_failures: u32,
+    global_last_limited_log: Option<Instant>,
     peers: HashMap<IpAddr, AuthFailurePeer>,
 }
 
@@ -625,23 +626,81 @@ impl Default for AuthFailureLimiter {
             state: parking_lot::Mutex::new(AuthFailureState {
                 window_started: Instant::now(),
                 global_failures: 0,
+                global_last_limited_log: None,
                 peers: HashMap::new(),
             }),
         }
     }
 }
 
+impl AuthFailureState {
+    /// Whether the global budget refuses `peer`. It never binds a loopback peer: it bounds
+    /// guessing spread over many addresses, and anyone on the network can spend it, so bound by
+    /// it the clients on the agent's own host would be locked out by a stranger. A loopback peer
+    /// still has its own budget, and its wrong guesses still count toward the global one.
+    fn globally_limited(&self, peer: IpAddr) -> bool {
+        // Canonical first: a dual-stack listener reports an IPv4 loopback peer as `::ffff:127.x`.
+        self.global_failures >= MAX_AUTH_FAILURES_GLOBAL && !peer.to_canonical().is_loopback()
+    }
+
+    fn roll_window(&mut self, now: Instant) {
+        if now.duration_since(self.window_started) >= AUTH_FAILURE_WINDOW {
+            self.window_started = now;
+            self.global_failures = 0;
+            self.peers
+                .retain(|_, entry| now.duration_since(entry.last_seen) < AUTH_FAILURE_WINDOW);
+        }
+    }
+}
+
 impl AuthFailureLimiter {
+    /// Whether `peer` may try a credential at all, asked **before** the credential is checked.
+    /// Asking only after a failure would refuse wrong guesses while still accepting the right
+    /// one, so a peer over its budget could keep guessing at full speed. The cost: a peer over
+    /// its budget, or every peer off this host while the global budget is spent, is refused even
+    /// with the right credential until the window passes. Records nothing, since no credential
+    /// is read.
+    fn admit(&self, peer: IpAddr) -> AuthFailureDecision {
+        let now = Instant::now();
+        let mut state = self.state.lock();
+        state.roll_window(now);
+        let global_limited = state.globally_limited(peer);
+        let global_last_log = state.global_last_limited_log;
+        let should_log = match state.peers.get_mut(&peer) {
+            Some(entry) if global_limited || entry.failures >= MAX_AUTH_FAILURES_PER_PEER => {
+                let should_log = entry
+                    .last_limited_log
+                    .is_none_or(|last| now.duration_since(last) >= AUTH_FAILURE_WINDOW);
+                if should_log {
+                    entry.last_limited_log = Some(now);
+                }
+                should_log
+            }
+            None if global_limited => {
+                let should_log = global_last_log
+                    .is_none_or(|last| now.duration_since(last) >= AUTH_FAILURE_WINDOW);
+                if should_log {
+                    state.global_last_limited_log = Some(now);
+                }
+                should_log
+            }
+            _ => {
+                return AuthFailureDecision {
+                    allowed: true,
+                    should_log: false,
+                };
+            }
+        };
+        AuthFailureDecision {
+            allowed: false,
+            should_log,
+        }
+    }
+
     fn record_failure(&self, peer: IpAddr) -> AuthFailureDecision {
         let now = Instant::now();
         let mut state = self.state.lock();
-        if now.duration_since(state.window_started) >= AUTH_FAILURE_WINDOW {
-            state.window_started = now;
-            state.global_failures = 0;
-            state
-                .peers
-                .retain(|_, entry| now.duration_since(entry.last_seen) < AUTH_FAILURE_WINDOW);
-        }
+        state.roll_window(now);
         if !state.peers.contains_key(&peer) {
             if state.peers.len() >= MAX_AUTH_TRACKED_PEERS
                 && let Some(evicted) = state
@@ -661,7 +720,7 @@ impl AuthFailureLimiter {
                 },
             );
         }
-        let global_limited = state.global_failures >= MAX_AUTH_FAILURES_GLOBAL;
+        let global_limited = state.globally_limited(peer);
         let entry = state.peers.get_mut(&peer).expect("peer inserted above");
         entry.last_seen = now;
         if global_limited || entry.failures >= MAX_AUTH_FAILURES_PER_PEER {
@@ -1041,6 +1100,34 @@ impl AgentServer {
         operator_token: Option<&str>,
         failed_auth_limiter: &AuthFailureLimiter,
     ) -> Result<Admission, http::Response<Option<String>>> {
+        // A browser attaches `Origin` to every WebSocket it opens and lets any page open one to
+        // any host, loopback included. The SDK's clients send none, so its presence is taken to
+        // mean a web page is driving the radio: refuse it whatever the credential, because on a
+        // loopback agent without a token the credential would not stop it.
+        if req.headers().contains_key(http::header::ORIGIN) {
+            tracing::warn!("client rejected from {}: browser origin", peer_addr);
+            return Err(http::Response::builder()
+                .status(403)
+                .body(Some("Forbidden".to_string()))
+                .unwrap());
+        }
+
+        // Asked before any credential is read: a peer over its budget is refused even with the
+        // right one, or the limiter would only slow down wrong guesses.
+        let admission = failed_auth_limiter.admit(peer_addr.ip());
+        if !credentials.is_empty() && !admission.allowed {
+            if admission.should_log {
+                tracing::warn!(
+                    "client rejected from {}: authentication rate limited",
+                    peer_addr
+                );
+            }
+            return Err(http::Response::builder()
+                .status(429)
+                .body(Some("Too Many Requests".to_string()))
+                .unwrap());
+        }
+
         let principal = authenticate(
             credentials,
             revoked_principals,
@@ -1063,11 +1150,29 @@ impl AgentServer {
                 .and_then(|value| value.strip_prefix("Bearer "))
                 .filter(|value| !value.is_empty());
             if let Some(offered) = offered {
-                operator_scope = constant_time_eq(expected, offered);
+                // Same order as the client credential: no operator scope from a lucky guess by a
+                // peer over its budget. A value the limiter refused unread is not counted as a
+                // failure: counting it would renew the lockout on every retry, so a client that
+                // reconnects more often than the window would never get its scope back.
+                operator_scope = admission.allowed && constant_time_eq(expected, offered);
                 if !operator_scope {
-                    let decision = failed_auth_limiter.record_failure(peer_addr.ip());
-                    if decision.should_log {
-                        tracing::warn!("operator scope refused for {}: bad credential", peer_addr);
+                    let should_log = if admission.allowed {
+                        failed_auth_limiter
+                            .record_failure(peer_addr.ip())
+                            .should_log
+                    } else {
+                        admission.should_log
+                    };
+                    if should_log {
+                        tracing::warn!(
+                            "operator scope refused for {}: {}",
+                            peer_addr,
+                            if admission.allowed {
+                                "bad credential"
+                            } else {
+                                "authentication rate limited"
+                            }
+                        );
                     }
                 }
             }
@@ -1946,6 +2051,8 @@ impl AgentServer {
                         "warm lease resumed, skipping connect [dev={}]",
                         device.value
                     );
+                    // The backend still names the retired connection as the link's holder.
+                    backend.rebind(&device, event_tx.clone());
                     // The backend emits this on a real connect; on the skip path it is ours to
                     // send, so a resuming client sees the same thing either way.
                     let _ = event_tx
@@ -2323,6 +2430,171 @@ mod tests {
         assert!(!limited.allowed);
         assert!(limited.should_log);
         assert!(!limiter.record_failure(peer).should_log);
+    }
+
+    fn upgrade_request(authorization: Option<&str>, origin: Option<&str>) -> Request {
+        let mut builder = http::Request::builder().uri("/agent");
+        if let Some(value) = authorization {
+            builder = builder.header("Authorization", value);
+        }
+        if let Some(value) = origin {
+            builder = builder.header("Origin", value);
+        }
+        builder.body(()).unwrap()
+    }
+
+    fn refusal_status(result: Result<Admission, http::Response<Option<String>>>) -> Option<u16> {
+        result.err().map(|response| response.status().as_u16())
+    }
+
+    /// The limiter is asked before the credential, so a peer over its budget is
+    /// refused even when it finally sends the right token. Asked only after a failure, it would
+    /// turn wrong guesses into 429s and still let the right guess in.
+    #[test]
+    fn a_rate_limited_peer_is_refused_even_with_the_right_token() {
+        let limiter = AuthFailureLimiter::default();
+        let credentials = HashMap::from([("alpha".to_string(), "secret-a".to_string())]);
+        let revoked = parking_lot::Mutex::new(HashSet::new());
+        let peer: SocketAddr = "192.0.2.7:40000".parse().unwrap();
+
+        for _ in 0..MAX_AUTH_FAILURES_PER_PEER {
+            let wrong = upgrade_request(Some("Bearer guess"), None);
+            let status = refusal_status(AgentServer::admit(
+                &wrong,
+                peer,
+                &credentials,
+                &revoked,
+                None,
+                &limiter,
+            ));
+            assert_eq!(status, Some(401));
+        }
+        let right = upgrade_request(Some("Bearer secret-a"), None);
+        let status = refusal_status(AgentServer::admit(
+            &right,
+            peer,
+            &credentials,
+            &revoked,
+            None,
+            &limiter,
+        ));
+        assert_eq!(status, Some(429));
+
+        let other: SocketAddr = "192.0.2.8:40000".parse().unwrap();
+        assert!(
+            AgentServer::admit(&right, other, &credentials, &revoked, None, &limiter).is_ok(),
+            "another peer is unaffected while the global budget lasts"
+        );
+    }
+
+    /// Anyone on the network can spend the global budget. Were it to bind loopback too, a
+    /// stranger could keep the clients on the agent's own host out for as long as it liked.
+    #[test]
+    fn a_spent_global_budget_does_not_lock_out_loopback_peers() {
+        let limiter = AuthFailureLimiter::default();
+        for index in 0..MAX_AUTH_FAILURES_GLOBAL {
+            let remote = IpAddr::from([198, 51, 100, index as u8]);
+            assert!(limiter.record_failure(remote).allowed);
+        }
+        assert!(
+            !limiter.admit("192.0.2.9".parse().unwrap()).allowed,
+            "the global budget must be spent for this to mean anything"
+        );
+
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        for address in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            assert!(
+                limiter.admit(address.parse().unwrap()).allowed,
+                "{address} is on this host"
+            );
+        }
+        // The exemption is from the global budget only: a local peer's own guesses still run out.
+        for _ in 0..MAX_AUTH_FAILURES_PER_PEER {
+            assert!(limiter.record_failure(local).allowed);
+        }
+        assert!(!limiter.admit(local).allowed);
+        assert!(
+            limiter.admit("::1".parse().unwrap()).allowed,
+            "another local address keeps its own budget"
+        );
+    }
+
+    /// On an agent without client tokens the operator header is the only credential, so the
+    /// limiter is its only brake. A refused attempt must not count as a new failure, or a client
+    /// that retries within the window would hold itself locked out for as long as it retries.
+    #[test]
+    fn a_rate_limited_operator_guess_neither_passes_nor_renews_the_lockout() {
+        let limiter = AuthFailureLimiter::default();
+        let open = HashMap::new();
+        let revoked = parking_lot::Mutex::new(HashSet::new());
+        let peer: SocketAddr = "192.0.2.7:40000".parse().unwrap();
+        let operator = |offered: &str, peer: SocketAddr| {
+            let request = http::Request::builder()
+                .uri("/agent")
+                .header(OPERATOR_HEADER, format!("Bearer {offered}"))
+                .body(())
+                .unwrap();
+            AgentServer::admit(
+                &request,
+                peer,
+                &open,
+                &revoked,
+                Some("operator-secret"),
+                &limiter,
+            )
+            .unwrap_or_else(|_| panic!("a bad operator value never refuses the session"))
+            .operator_scope
+        };
+
+        for _ in 0..MAX_AUTH_FAILURES_PER_PEER {
+            assert!(!operator("guess", peer));
+        }
+        let last_counted = limiter.state.lock().peers[&peer.ip()].last_seen;
+
+        assert!(
+            !operator("operator-secret", peer),
+            "a peer over its budget gets no operator scope, even with the right value"
+        );
+        assert_eq!(
+            limiter.state.lock().peers[&peer.ip()].last_seen,
+            last_counted,
+            "an attempt the limiter refused must not extend the lockout"
+        );
+        let other: SocketAddr = "192.0.2.8:40000".parse().unwrap();
+        assert!(operator("operator-secret", other));
+    }
+
+    /// A browser page can open a WebSocket to a loopback agent, and on one
+    /// without a token nothing else would stop it. Native clients send no `Origin`.
+    #[test]
+    fn a_browser_origin_is_refused_with_or_without_a_token() {
+        let limiter = AuthFailureLimiter::default();
+        let revoked = parking_lot::Mutex::new(HashSet::new());
+        let peer: SocketAddr = "127.0.0.1:40000".parse().unwrap();
+        let open = HashMap::new();
+        let tokened = HashMap::from([("alpha".to_string(), "secret-a".to_string())]);
+
+        let from_page = upgrade_request(None, Some("https://attacker.example"));
+        assert_eq!(
+            refusal_status(AgentServer::admit(
+                &from_page, peer, &open, &revoked, None, &limiter
+            )),
+            Some(403)
+        );
+        let from_page_with_token = upgrade_request(Some("Bearer secret-a"), Some("null"));
+        assert_eq!(
+            refusal_status(AgentServer::admit(
+                &from_page_with_token,
+                peer,
+                &tokened,
+                &revoked,
+                None,
+                &limiter,
+            )),
+            Some(403)
+        );
+        let native = upgrade_request(None, None);
+        assert!(AgentServer::admit(&native, peer, &open, &revoked, None, &limiter).is_ok());
     }
 
     #[tokio::test]
@@ -3649,6 +3921,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_resumed_warm_lease_receives_its_notifications() {
+        // A resume skips `connect`, so the backend would still name the retired connection as the
+        // link's holder. A pump delivers only to the holder: left unmoved, every observation a
+        // resuming client starts would end at its first notification.
+        let harness = ScanWsHarness::new(ScanConcurrencyMode::Multiplexed, Duration::from_secs(30));
+        let device = DeviceHandle {
+            value: "dev-1".into(),
+        };
+
+        let mut first = harness.client("rble", &[], &[]).await;
+        send_command(
+            &mut first.ws,
+            1,
+            Op::Connect {
+                device: device.clone(),
+            },
+        )
+        .await;
+        assert!(matches!(
+            recv_reply(&mut first.ws).await,
+            OpResult::Ok { .. }
+        ));
+        first.close().await;
+
+        let mut resumed = harness.client("rble", &[], &[]).await;
+        send_command(
+            &mut resumed.ws,
+            1,
+            Op::Connect {
+                device: device.clone(),
+            },
+        )
+        .await;
+        assert!(matches!(
+            recv_reply(&mut resumed.ws).await,
+            OpResult::Ok { .. }
+        ));
+        send_command(
+            &mut resumed.ws,
+            2,
+            Op::ObserveStart {
+                sub_id: 9,
+                device: device.clone(),
+                char: CharRef {
+                    service: "180d".into(),
+                    characteristic: "2a37".into(),
+                    instance: 0,
+                },
+            },
+        )
+        .await;
+        assert!(matches!(
+            recv_reply(&mut resumed.ws).await,
+            OpResult::Ok { .. }
+        ));
+        assert_eq!(
+            harness.fake.connects.load(Ordering::Relaxed),
+            1,
+            "this must be a warm resume for the check below to mean anything"
+        );
+
+        let holder = harness.fake.holders.lock().get("dev-1").cloned();
+        let observer = harness.fake.observation_senders.lock().last().cloned();
+        assert_eq!(
+            crate::ble::backend::notification_gate(
+                holder.as_ref(),
+                &observer.expect("the backend was asked to observe")
+            ),
+            crate::ble::backend::NotificationGate::Deliver,
+            "the resuming connection must hold the link its observation delivers on"
+        );
+        resumed.close().await;
+    }
+
+    #[tokio::test]
     async fn a_lease_whose_radio_link_dropped_still_reconnects() {
         // The complement, so the skip above cannot silently swallow a genuine reconnect: after the
         // radio drops, the lease survives its own grace window but the link is down, and the next
@@ -4532,6 +4879,9 @@ mod tests {
         descriptor_writes: Mutex<Vec<(DescRef, Vec<u8>)>>,
         /// The backend-level capabilities to report; none unless a test sets them.
         backend_capabilities: Mutex<Vec<String>>,
+        /// The event channel holding each device's link, as the real backend tracks it.
+        holders: Mutex<HashMap<String, mpsc::Sender<AgentEvent>>>,
+        observation_senders: Mutex<Vec<mpsc::Sender<AgentEvent>>>,
     }
 
     /// Holds the reader pending forever while every writer attempt fails. This models a socket
@@ -4593,11 +4943,17 @@ mod tests {
         }
         async fn connect(
             &self,
-            _device: &DeviceHandle,
-            _tx: mpsc::Sender<AgentEvent>,
+            device: &DeviceHandle,
+            tx: mpsc::Sender<AgentEvent>,
         ) -> Result<(), AgentError> {
             self.connects.fetch_add(1, Ordering::Relaxed);
+            self.holders.lock().insert(device.value.clone(), tx);
             Ok(())
+        }
+        fn rebind(&self, device: &DeviceHandle, tx: mpsc::Sender<AgentEvent>) {
+            if let Some(holder) = self.holders.lock().get_mut(&device.value) {
+                *holder = tx;
+            }
         }
         async fn disconnect(&self, _device: &DeviceHandle) -> Result<(), AgentError> {
             self.disconnects.fetch_add(1, Ordering::Relaxed);
@@ -4656,9 +5012,10 @@ mod tests {
             stream: StreamKey,
             _device: &DeviceHandle,
             _char: &CharRef,
-            _tx: mpsc::Sender<AgentEvent>,
+            tx: mpsc::Sender<AgentEvent>,
         ) -> Result<(), AgentError> {
             self.observations.lock().push(stream);
+            self.observation_senders.lock().push(tx);
             Ok(())
         }
         async fn stop_observe(&self, stream: StreamKey) -> Result<(), AgentError> {

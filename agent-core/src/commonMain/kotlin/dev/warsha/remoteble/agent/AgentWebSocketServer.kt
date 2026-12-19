@@ -210,26 +210,51 @@ class AgentWebSocketServer(
                 timeoutMillis = pongTimeout.inWholeMilliseconds
                 maxFrameSize = MAX_FRAME_BYTES.toLong()
             }
-            // Gate the handshake before the route runs: reject bad credentials with 401
-            // so the upgrade never succeeds, rather than accepting then closing the socket.
-            if (credentials.required) {
-                intercept(ApplicationCallPipeline.Plugins) {
-                    if (call.request.path() == path &&
-                        credentials.authenticate(call.request.headers[HttpHeaders.Authorization]) == null
-                    ) {
-                        val decision = failedAuthLimiter.recordFailure(call.peer.host)
-                        if (decision.allowed) {
-                            Logger.warn(LogTags.SERVER) { "client rejected: unauthorized (401)" }
-                            call.respond(HttpStatusCode.Unauthorized)
-                        } else {
-                            if (decision.shouldLog) {
-                                Logger.warn(LogTags.SERVER) { "client rejected: authentication rate limited (429)" }
-                            }
-                            call.respond(HttpStatusCode.TooManyRequests)
-                        }
-                        finish()
-                    }
+            // Gate the handshake before the route runs, so a refused upgrade never succeeds rather
+            // than being accepted and then closed. Every upgrade is gated, not only a request whose
+            // raw path equals [path]: routing decodes the path (`/%61gent` routes to `/agent`) and
+            // this server has no other WebSocket route. The test is deliberately wider than the
+            // route's own, which reads `Upgrade` as a list (`h2c, websocket` upgrades too): any
+            // value naming websocket is gated, and the route refuses whatever still got past.
+            intercept(ApplicationCallPipeline.Plugins) {
+                val upgrade = call.request.headers.getAll(HttpHeaders.Upgrade).orEmpty()
+                    .any { it.contains("websocket", ignoreCase = true) }
+                if (!upgrade && call.request.path() != path) return@intercept
+                // A browser attaches `Origin` to every WebSocket it opens and lets any page open one
+                // to any host, loopback included. The SDK's clients send none, so its presence is
+                // taken to mean a web page is driving the radio: refuse it whatever the credential,
+                // because on a loopback agent without a token the credential would not stop it.
+                if (call.request.headers[HttpHeaders.Origin] != null) {
+                    Logger.warn(LogTags.SERVER) { "client rejected: browser origin (403)" }
+                    call.respond(HttpStatusCode.Forbidden)
+                    finish()
+                    return@intercept
                 }
+                if (!credentials.required) {
+                    call.attributes.put(UpgradeAdmitted, Unit)
+                    return@intercept
+                }
+                // Asked before the credential: a peer over its budget is refused even with the
+                // right one, or the limiter would only slow down wrong guesses.
+                val admission = failedAuthLimiter.admit(call.peer.host)
+                val decision = if (!admission.allowed) {
+                    admission
+                } else if (credentials.authenticate(call.request.headers[HttpHeaders.Authorization]) == null) {
+                    failedAuthLimiter.recordFailure(call.peer.host)
+                } else {
+                    call.attributes.put(UpgradeAdmitted, Unit)
+                    return@intercept
+                }
+                if (decision.allowed) {
+                    Logger.warn(LogTags.SERVER) { "client rejected: unauthorized (401)" }
+                    call.respond(HttpStatusCode.Unauthorized)
+                } else {
+                    if (decision.shouldLog) {
+                        Logger.warn(LogTags.SERVER) { "client rejected: authentication rate limited (429)" }
+                    }
+                    call.respond(HttpStatusCode.TooManyRequests)
+                }
+                finish()
             }
             routing {
                 if (statusMonitor != null && operatorCredentials != null) {
@@ -251,6 +276,14 @@ class AgentWebSocketServer(
                     }
                 }
                 webSocket(path) {
+                    // The gate above marks every upgrade it admitted. One that arrives unmarked was
+                    // spelled in a way the gate did not take for an upgrade, so it has met neither
+                    // the Origin refusal nor the limiter: close it before reading any credential.
+                    if (!call.attributes.contains(UpgradeAdmitted)) {
+                        Logger.warn(LogTags.SERVER) { "client rejected: upgrade bypassed the handshake gate" }
+                        close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "REMOTE_BLE_UNAUTHORIZED"))
+                        return@webSocket
+                    }
                     val clientId = nextClientId.incrementAndGet()
                     val address = call.peer.toString()
                     // Stable client identity (survives reconnects) for ownership; falls back to
@@ -272,12 +305,19 @@ class AgentWebSocketServer(
                     val operatorScope = call.request.headers[OPERATOR_HEADER]
                         ?.takeIf { it.isNotBlank() }
                         ?.let { offered ->
-                            val accepted = operatorCredentials?.authenticate(offered) != null
+                            // Asked first for the reason the client plane asks first: a peer over its
+                            // budget must not get operator scope from a lucky guess. A value the
+                            // limiter refused unread is not counted as a failure: counting it would
+                            // renew the lockout on every retry, so a client that reconnects more
+                            // often than the window would never get its scope back.
+                            val admission = operatorAuthLimiter.admit(call.peer.host)
+                            val accepted = admission.allowed && operatorCredentials?.authenticate(offered) != null
                             if (!accepted) {
-                                val decision = operatorAuthLimiter.recordFailure(call.peer.host)
+                                val decision = if (admission.allowed) operatorAuthLimiter.recordFailure(call.peer.host) else admission
                                 if (decision.shouldLog) {
                                     Logger.warn(LogTags.SERVER) {
-                                        "operator scope refused on upgrade [c=$clientId]: bad credential"
+                                        val why = if (admission.allowed) "bad credential" else "authentication rate limited"
+                                        "operator scope refused on upgrade [c=$clientId]: $why"
                                     }
                                 }
                             }
@@ -624,9 +664,16 @@ class BlackholeBackend : AgentBackend {
 /** The real peer of a call relayed by a [TlsFront]; absent for a call that reached CIO directly. */
 internal val PeerAttribute: AttributeKey<PeerAddress> = AttributeKey("RemoteBlePeer")
 
+/** Set by the handshake gate on an upgrade it admitted; the WebSocket route serves no other. */
+private val UpgradeAdmitted: AttributeKey<Unit> = AttributeKey("RemoteBleUpgradeAdmitted")
+
 /**
  * Who this call came from: the peer a [TlsFront] relayed it for, otherwise the TCP peer itself.
  * Use this, never `request.origin`, for any decision about the peer.
+ *
+ * The host is the peer's IP address, never its name. `remoteHost` resolves the address in reverse
+ * DNS, whose answer the network controls: a LAN host named `127.lan` would pass the loopback test
+ * that opens the dashboard and exempts a peer from the global failed-auth budget.
  */
 internal val ApplicationCall.peer: PeerAddress
-    get() = attributes.getOrNull(PeerAttribute) ?: request.origin.let { PeerAddress(it.remoteHost, it.remotePort) }
+    get() = attributes.getOrNull(PeerAttribute) ?: request.origin.let { PeerAddress(it.remoteAddress, it.remotePort) }

@@ -12,7 +12,9 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::backend::{BleBackend, COORDINATOR_SCAN_STREAM, StreamKey};
+use super::backend::{
+    BleBackend, COORDINATOR_SCAN_STREAM, NotificationGate, StreamKey, notification_gate,
+};
 use crate::protocol::{
     errors::{AgentError, ErrorKind},
     events::{AdvertisementDto, AgentEvent, BleConnState},
@@ -875,10 +877,14 @@ impl BleBackend for BtleplugBackend {
             .filter(|stream| stream.connection == connection)
             .copied()
             .collect();
+        // Best-effort: one failed unsubscribe must not leave the remaining pumps running.
+        let mut first_failure = None;
         for stream in observation_keys {
-            self.stop_observe(stream).await?;
+            if let Err(failure) = self.stop_observe(stream).await {
+                first_failure.get_or_insert(failure);
+            }
         }
-        Ok(())
+        first_failure.map_or(Ok(()), Err)
     }
 
     async fn connect(
@@ -921,6 +927,12 @@ impl BleBackend for BtleplugBackend {
         Ok(())
     }
 
+    fn rebind(&self, device: &DeviceHandle, event_tx: mpsc::Sender<AgentEvent>) {
+        if let Some(held) = self.connected.lock().get_mut(&device.value) {
+            held.event_tx = event_tx;
+        }
+    }
+
     async fn disconnect(&self, device: &DeviceHandle) -> Result<(), AgentError> {
         // Drop the tracking entry *before* tearing down the link so the adapter
         // event listener treats the resulting DeviceDisconnected as solicited and
@@ -940,6 +952,23 @@ impl BleBackend for BtleplugBackend {
         };
         if let Ok(peripheral) = peripheral {
             let _ = peripheral.disconnect().await;
+        }
+        // An explicit disconnect is terminal intent: end every pump on the device, so none can
+        // outlive the link into a later holder's session (matching the Kotlin agent, whose
+        // peripheral close ends its observations). The physical subscription ended with the link.
+        let retired: Vec<Observation> = {
+            let mut observations = self.active_observations.lock();
+            let keys: Vec<StreamKey> = observations
+                .iter()
+                .filter(|(_, observation)| observation.device == *device)
+                .map(|(key, _)| *key)
+                .collect();
+            keys.iter()
+                .filter_map(|key| observations.remove(key))
+                .collect()
+        };
+        for observation in retired {
+            observation.task.abort();
         }
 
         if let Some(ConnectedDevice { event_tx: tx, .. }) = removed {
@@ -1098,10 +1127,13 @@ impl BleBackend for BtleplugBackend {
         self.stop_observe(stream).await?;
         let peripheral = self.find_connected_peripheral(device)?;
         let characteristic = find_characteristic(&peripheral, char_ref)?;
-        let needs_subscribe =
-            !self.active_observations.lock().values().any(|observation| {
-                observation.device == *device && observation.char_ref == *char_ref
-            });
+        // A pump that has ended (its holder lost the link) no longer stands for a live
+        // subscription, so it must not stop this one from subscribing.
+        let needs_subscribe = !self.active_observations.lock().values().any(|observation| {
+            observation.device == *device
+                && observation.char_ref == *char_ref
+                && !observation.task.is_finished()
+        });
         if needs_subscribe {
             peripheral
                 .subscribe(&characteristic)
@@ -1115,9 +1147,32 @@ impl BleBackend for BtleplugBackend {
             .map_err(|e| AgentError::new(ErrorKind::GattError, Some(e.to_string())))?;
 
         let target_uuid = characteristic.uuid;
+        let connected = self.connected.clone();
+        let device_key = device.value.clone();
         let task = tokio::spawn(async move {
             while let Some(notification) = notifications.next().await {
                 if notification.uuid == target_uuid {
+                    // btleplug's notification stream can outlive the link: on BlueZ it is keyed
+                    // on the device path, which survives a reconnect. Deliver only while this
+                    // connection holds the link, so once another client connects the device its
+                    // notifications never reach this one. A link that is down (no holder yet)
+                    // delivers nothing; the same client reconnecting resumes the stream.
+                    let gate = {
+                        let connected = connected.lock();
+                        let holder = connected.get(&device_key).map(|held| &held.event_tx);
+                        notification_gate(holder, &event_tx)
+                    };
+                    match gate {
+                        NotificationGate::Deliver => {}
+                        NotificationGate::End => {
+                            tracing::info!(
+                                "notification stream {} ended: the device is now held by another connection",
+                                stream.local_id
+                            );
+                            break;
+                        }
+                        NotificationGate::Hold => continue,
+                    }
                     match event_tx.try_send(AgentEvent::Notification {
                         sub_id: stream.local_id,
                         value: notification.value,

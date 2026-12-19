@@ -734,6 +734,8 @@ mod tests {
             Ok(())
         }
 
+        fn rebind(&self, _device: &DeviceHandle, _tx: mpsc::Sender<AgentEvent>) {}
+
         async fn disconnect(&self, _device: &DeviceHandle) -> Result<(), AgentError> {
             Ok(())
         }

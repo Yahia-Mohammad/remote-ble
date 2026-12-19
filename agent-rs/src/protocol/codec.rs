@@ -25,7 +25,7 @@ mod tests {
     use crate::protocol::{
         events::{AgentEvent, BleConnState},
         frame::capabilities,
-        op::{DeviceHandle, Op},
+        op::{CharRef, DeviceHandle, Op},
         results::{OpResult, ResultPayload},
     };
     use std::collections::BTreeSet;
@@ -60,6 +60,41 @@ mod tests {
         let encoded = encode_cbor(&cmd).unwrap();
         let decoded = decode_cbor(&encoded).unwrap();
         assert_eq!(cmd, decoded);
+    }
+
+    /// A write's `value` is read as a CBOR array whose header declares its own length. A peer
+    /// that declares 2^62 elements must get a decode error, not a 2^62-byte allocation that
+    /// aborts the agent before any lease or size check runs.
+    #[test]
+    fn test_write_value_with_huge_declared_length_is_refused() {
+        let write = Frame::Command {
+            cid: 7,
+            op: Op::Write {
+                device: DeviceHandle {
+                    value: "AA:BB:CC:DD:EE:FF".into(),
+                },
+                char: CharRef {
+                    service: "180d".into(),
+                    characteristic: "2a39".into(),
+                    instance: 0,
+                },
+                value: vec![0x7a, 0x7b],
+                with_response: true,
+            },
+        };
+        let encoded = encode_cbor(&write).unwrap();
+        // The value as encoded: a 2-element array of the two bytes as integers.
+        let value = [0x82, 0x18, 0x7a, 0x18, 0x7b];
+        let at = encoded
+            .windows(value.len())
+            .position(|window| window == value)
+            .expect("the encoded write carries its value array");
+        let mut hostile = encoded[..at].to_vec();
+        hostile.push(0x9b); // array, 8-byte length follows
+        hostile.extend_from_slice(&(1u64 << 62).to_be_bytes());
+        hostile.extend_from_slice(&encoded[at + value.len()..]);
+
+        assert!(decode_cbor(&hostile).is_err());
     }
 
     #[test]

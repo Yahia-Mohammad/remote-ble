@@ -40,6 +40,11 @@ pub trait BleBackend: Send + Sync {
         device: &DeviceHandle,
         event_tx: mpsc::Sender<AgentEvent>,
     ) -> Result<(), AgentError>;
+    /// Hands `device`'s link to a resuming session's event channel. A warm-lease resume skips
+    /// [BleBackend::connect], so without this the backend would go on treating the retired
+    /// session as the holder: its unsolicited-drop report would go nowhere, and a backend that
+    /// delivers notifications only to the holder would deliver none. A no-op if the link is down.
+    fn rebind(&self, device: &DeviceHandle, event_tx: mpsc::Sender<AgentEvent>);
     async fn disconnect(&self, device: &DeviceHandle) -> Result<(), AgentError>;
     async fn discover(&self, device: &DeviceHandle) -> Result<ResultPayload, AgentError>;
     async fn read(
@@ -80,4 +85,47 @@ pub trait BleBackend: Send + Sync {
         event_tx: mpsc::Sender<AgentEvent>,
     ) -> Result<(), AgentError>;
     async fn stop_observe(&self, stream: StreamKey) -> Result<(), AgentError>;
+}
+
+/// What a notification pump does with a notification, given who holds the device's link.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotificationGate {
+    /// The pump's own session holds the link.
+    Deliver,
+    /// The link is down and nobody holds it yet: drop this one, keep the stream.
+    Hold,
+    /// Another session holds the link: the stream is over.
+    End,
+}
+
+/// Decides [NotificationGate] for a pump that delivers to `own`. `holder` is the event channel of
+/// the session holding the link, which [BleBackend::connect] sets and [BleBackend::rebind] moves
+/// to a session that resumes a warm lease.
+pub fn notification_gate(
+    holder: Option<&mpsc::Sender<AgentEvent>>,
+    own: &mpsc::Sender<AgentEvent>,
+) -> NotificationGate {
+    match holder {
+        Some(holder) if holder.same_channel(own) => NotificationGate::Deliver,
+        Some(_) => NotificationGate::End,
+        None => NotificationGate::Hold,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pump_delivers_only_to_the_session_holding_the_link() {
+        let (own, _own_rx) = mpsc::channel::<AgentEvent>(1);
+        let (other, _other_rx) = mpsc::channel::<AgentEvent>(1);
+
+        assert_eq!(
+            notification_gate(Some(&own.clone()), &own),
+            NotificationGate::Deliver
+        );
+        assert_eq!(notification_gate(Some(&other), &own), NotificationGate::End);
+        assert_eq!(notification_gate(None, &own), NotificationGate::Hold);
+    }
 }

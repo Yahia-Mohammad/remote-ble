@@ -33,6 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -758,6 +759,45 @@ class BleAgentTest {
 
         h.send(2, Op.ScanStop(7))
         assertIs<OpResult.Ok>(h.frames.reply(2))
+    }
+
+    /**
+     * Kable keeps an observation across a dropped link and re-subscribes on reconnect, so after an
+     * unsolicited drop the stream outlives the lease. Once the lease passes to another client, the
+     * old holder's stream must end rather than carry the new holder's notifications.
+     */
+    @Test
+    fun anObservationEndsOnceItsLeasePassesToAnotherClient() = runTest {
+        val logs = mutableListOf<String>()
+        val observer = object : AgentObserver {
+            override fun onClientLog(clientId: Long, message: String) {
+                if (clientId == 0L) logs += message
+            }
+        }
+        val backend = FakeBleBackend()
+        val registry = PeripheralRegistry(backgroundScope, maxSlots = 4)
+        val holder = Harness(backgroundScope, backend, registry = registry, clientId = 0L, observer = observer)
+        val next = Harness(backgroundScope, backend, registry = registry, clientId = 1L)
+
+        holder.connect(1)
+        holder.send(2, Op.ObserveStart(subId = 9, device = device, char = char))
+        assertIs<OpResult.Ok>(holder.frames.reply(2))
+        holder.frames.filterIsInstance<Event>().map { it.event }
+            .filterIsInstance<AgentEvent.Notification>()
+            .first { it.subId == 9L }
+
+        // What an unsolicited drop followed by grace expiry leaves: the lease gone, the backend's
+        // observation still running. Then another client takes the device.
+        registry.releaseNow(device.value, "0")
+        assertNull(registry.ownerOf(device.value), "the test must release the lease the agent holds")
+        next.connect(1)
+        advanceTimeBy(100.milliseconds)
+        runCurrent()
+
+        assertTrue(
+            "observe #9 ended: device no longer held" in logs,
+            "the old holder's stream must end once the device is another client's. Logs: $logs",
+        )
     }
 
     @Test

@@ -1,7 +1,8 @@
 version: 2
 updates:
-  # Paused: open-pull-requests-limit: 0 stops new PRs without losing this config.
-  # To resume, set the three limits below back to 5 (or your preferred value).
+  # Gradle and Cargo are paused: open-pull-requests-limit: 0 stops new PRs without losing this
+  # config. To resume one, set its limit back to 5 (or your preferred value). GitHub Actions stays
+  # on: every action is pinned to a commit, and this is what moves those pins forward.
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
@@ -18,4 +19,4 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5

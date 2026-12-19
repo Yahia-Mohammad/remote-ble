@@ -49,6 +49,9 @@ import dev.warsha.remoteble.agent.LogTags
 import dev.warsha.remoteble.agent.di.AgentConfig
 import dev.warsha.remoteble.agent.AgentSecret
 import dev.warsha.remoteble.agent.loadPersistedToken
+import dev.warsha.remoteble.agent.MIN_AGENT_TOKEN_LENGTH
+import dev.warsha.remoteble.agent.generateAgentToken
+import dev.warsha.remoteble.agent.weakTokenReason
 import dev.warsha.remoteble.agent.lanIPv4Address
 import dev.warsha.remoteble.agent.loadEncryptPreference
 import dev.warsha.remoteble.agent.persistEncryptPreference
@@ -137,6 +140,9 @@ fun AgentApp(
         // in flight — only seed the field from persistence if it's still untouched and empty.
         if (!tokenEdited && token.isNullOrBlank()) token = persisted
         if (!operatorTokenEdited && operatorToken.isNullOrBlank()) operatorToken = persistedOperator
+        // A first run starts with a strong token rather than an empty field the user fills with
+        // something short. It is persisted on Start like any other, and pairing carries it.
+        if (!tokenEdited && token.isNullOrBlank()) token = generateAgentToken()
         if (tls != null && !encryptEdited) loadEncryptPreference()?.let { encrypt = it }
     }
 
@@ -195,9 +201,13 @@ fun AgentApp(
         // app — but it is reported through the deliberately non-specific failure path, which would tell
         // the user only that starting failed. This says which field to change.
         val clash = !operatorToken.isNullOrBlank() && operatorToken == token
+        val weak = token?.takeIf { it.isNotBlank() }?.let { weakTokenReason(it) }
+            ?: operatorToken?.takeIf { it.isNotBlank() }?.let { weakTokenReason(it, "operator token") }
         if (clash) {
             startFailure = "The operator token must differ from the auth token — they are separate " +
                 "credentials with different privileges."
+        } else if (weak != null) {
+            startFailure = weak
         } else if (!token.isNullOrBlank()) {
             startWith(token)
         }
@@ -344,9 +354,12 @@ private fun AgentHeader(
             value = token.orEmpty(),
             onValueChange = onTokenChange,
             label = "Auth token",
-            supportingText = "Required for LAN access",
+            supportingText = "Required for LAN access, at least $MIN_AGENT_TOKEN_LENGTH characters",
             enabled = !running,
         )
+        if (!running) {
+            TextButton(onClick = { onTokenChange(generateAgentToken()) }) { Text("Generate token") }
+        }
         if (running) {
             Text(
                 if (encrypted) {

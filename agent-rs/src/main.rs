@@ -161,6 +161,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let credentials = parse_credentials(args.token.as_deref(), args.tokens.as_deref())?;
     validate_operator_token(args.operator_token.as_deref(), &credentials)?;
+    // Warned rather than refused, so an existing short token keeps working; matches the Kotlin
+    // desktop agent. The phone agents, which always listen on the network, refuse one outright.
+    if credentials
+        .values()
+        .map(String::as_str)
+        .chain(args.operator_token.as_deref())
+        .any(|secret| secret.chars().count() < MIN_TOKEN_LENGTH)
+    {
+        tracing::warn!(
+            "a configured token is shorter than {} characters and can be guessed from the network; \
+             use a long random one",
+            MIN_TOKEN_LENGTH
+        );
+    }
     validate_bind(&args, !credentials.is_empty())?;
 
     // Mirrors `authenticate()`'s own resolution: with no credentials configured at all, every
@@ -385,6 +399,11 @@ fn validate_bind(args: &Args, has_token: bool) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The token length below which the agent warns at startup. Shared with the Kotlin agents'
+/// `MIN_AGENT_TOKEN_LENGTH`: the failed-auth limiter bounds online guessing, but not enough to
+/// save a PIN-length token.
+const MIN_TOKEN_LENGTH: usize = 16;
 
 fn parse_credentials(
     token: Option<&str>,

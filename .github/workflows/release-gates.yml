@@ -428,7 +428,7 @@ jobs:
       # check against `security_and_analysis.advanced_security.status`.
       - name: Reject vulnerable dependency changes
         if: '!github.event.repository.private'
-        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           # GitHub submits each commit's dependency snapshot in its own workflow, which takes up to

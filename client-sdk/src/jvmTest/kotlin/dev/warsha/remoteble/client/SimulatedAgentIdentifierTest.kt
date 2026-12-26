@@ -99,6 +99,61 @@ class SimulatedAgentIdentifierTest {
         Unit
     }
 
+    @Test
+    fun aPeripheralReconnectsWithoutAnotherScan() = runBlocking {
+        // What an app does after a link ends: connect again on the peripheral it already has. On a
+        // host whose handles are synthesized, only the agent can turn that handle back into the
+        // simulated device, so it must not forget the handle when the link ends.
+        val backend = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
+        val server = AgentWebSocketServer(port = 0, backend = BleAgentBackend(backend))
+            .also { it.startAndAwaitReady() }
+        try {
+            val session = DefaultAgentSession(
+                WebSocketAgentTransport("ws://localhost:${server.resolvedPort}/agent", scope, httpClient),
+                CborProtocolCodec(),
+                scope,
+            )
+            withTimeout(10.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
+            // `first()` ends the scan, so nothing re-mints the handle from here on.
+            val handle = withTimeout(10.seconds) { RemoteScanner(session).advertisements.first() }.handle
+            val gatt = RemoteGattClient(handle, session)
+
+            repeat(3) {
+                gatt.connect()
+                assertEquals(1, gatt.discover().size)
+                gatt.disconnect()
+            }
+        } finally {
+            server.stop()
+        }
+        Unit
+    }
+
+    @Test
+    fun aHandleKeptFromAnEarlierSessionConnectsWithoutAScan() = runBlocking {
+        // A relaunched app that saved the identifier: new client, new socket, no lease to resume.
+        val backend = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
+        val server = AgentWebSocketServer(port = 0, backend = BleAgentBackend(backend))
+            .also { it.startAndAwaitReady() }
+        suspend fun openSession() = DefaultAgentSession(
+            WebSocketAgentTransport("ws://localhost:${server.resolvedPort}/agent", scope, httpClient),
+            CborProtocolCodec(),
+            scope,
+        ).also { session ->
+            withTimeout(10.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
+        }
+        try {
+            val saved = withTimeout(10.seconds) { RemoteScanner(openSession()).advertisements.first() }.handle
+
+            val gatt = RemoteGattClient(saved, openSession())
+            gatt.connect()
+            assertEquals(1, gatt.discover().size)
+        } finally {
+            server.stop()
+        }
+        Unit
+    }
+
     private companion object {
         val PROFILE = """
             {

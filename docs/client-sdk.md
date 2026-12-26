@@ -718,7 +718,10 @@ edge. Synthesis is deterministic, but the reverse map that routes a synthesized 
 radio is **per connection**, primed on handshake only from the leases that client still holds. A
 handle learned by scanning in one connection is therefore unroutable in the next one, which is the
 normal case for a client whose processes are short-lived: scan in one process, connect in the next,
-and the op reaches the radio as the synthetic string instead of the peripheral it names.
+and the op reaches the radio as the synthetic string instead of the peripheral it names. (Within one
+connection a handle keeps routing after a disconnect. Across connections it routes only if the
+agent's backend can name its devices without a scan, as the simulated one does; see
+`BleBackend.knownHandles`.)
 
 ```kotlin
 val session = DefaultAgentSession(

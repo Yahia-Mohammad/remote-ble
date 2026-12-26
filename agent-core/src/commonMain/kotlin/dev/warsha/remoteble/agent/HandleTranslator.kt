@@ -36,14 +36,22 @@ import kotlinx.coroutines.sync.withLock
  * ### Reverse map
  * Synthesis (a hash) isn't invertible, so a `clientHandle → realHandle` table is the one piece of
  * required state. It's bounded ([MAX_ENTRIES], evicting the eldest) so a long scan of a busy area
- * can't grow it without limit; connected peripherals are re-inserted on rediscovery, so eviction of
- * a stale scan entry is harmless.
+ * can't grow it without limit.
+ *
+ * An entry is **not** dropped when its peripheral disconnects. The client still holds the handle, and
+ * connecting again without another scan is the ordinary way to recover a lost link; without the entry
+ * the synthesized handle would reach the backend as a device it has never heard of. Keeping it cannot
+ * misroute, because synthesis is deterministic: the handle names the same peripheral for good.
+ *
+ * A handle with no entry — one the client kept from an earlier connection — is looked up among the
+ * handles the backend can name ([BleBackend.knownHandles]).
  */
 internal class HandleTranslator(
     private val clientFormat: IdentifierFormat?,
     private val agentFormat: IdentifierFormat,
     private val capabilityNegotiated: Boolean,
     private val strict: () -> Boolean,
+    private val knownHandles: () -> Collection<DeviceHandle> = { emptyList() },
 ) {
     private val lock = Mutex()
     private val reverse = LinkedHashMap<String, String>()
@@ -88,13 +96,18 @@ internal class HandleTranslator(
         if (realHandles.isNotEmpty()) Logger.debug(LogTags.ENGINE) { "translator primed ${realHandles.size} handle(s)" }
     }
 
-    /** Client-facing handle → the real radio handle (identity when unmapped/untranslated). */
-    suspend fun toReal(client: String): String =
-        lock.withLock { reverse[client] } ?: client
-
-    /** Drop the reverse entry for a real handle once its peripheral is fully released. */
-    suspend fun evict(real: String) {
-        lock.withLock { reverse.values.remove(real) }
+    /**
+     * Client-facing handle → the real radio handle (identity when unmapped/untranslated).
+     *
+     * The backend is asked only for a handle this connection never issued, and at that moment rather
+     * than once at the handshake, so a device it learns of later in the connection is found too.
+     */
+    suspend fun toReal(client: String): String {
+        lock.withLock { reverse[client] }?.let { return it }
+        if (!translating()) return client
+        val real = knownHandles().firstOrNull { synthesize(clientFormat!!, it.value) == client } ?: return client
+        toClient(real.value)
+        return real.value
     }
 
     /** Rewrite the real [DeviceHandle] carried in an outgoing event into the client's format. */

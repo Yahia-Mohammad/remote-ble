@@ -17,7 +17,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Reverse-map cap; the eldest client handle is evicted past this so a client scanning a crowded
-/// area can't grow the map without bound. Connected peripherals are re-inserted on rediscovery.
+/// area can't grow the map without bound. This is the only way an entry leaves: one is kept when its
+/// peripheral disconnects, because the client still holds the handle and connects again with it
+/// without scanning first. Synthesis is deterministic, so a kept entry cannot misroute.
 const MAX_ENTRIES: usize = 4096;
 
 /// The [`IdentifierFormat`] this agent's platform (btleplug host) mints handles in.
@@ -130,21 +132,6 @@ impl HandleTranslator {
             .get(client)
             .cloned()
             .unwrap_or_else(|| client.to_string())
-    }
-
-    /// Drop the reverse entries for a real handle once its peripheral is fully released.
-    pub fn evict(&self, real: &str) {
-        let mut inner = self.inner.lock();
-        let stale: Vec<String> = inner
-            .reverse
-            .iter()
-            .filter(|(_, v)| v.as_str() == real)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in stale {
-            inner.reverse.remove(&k);
-            inner.order.retain(|x| x != &k);
-        }
     }
 
     /// Reverse-translate the client-facing handle in an incoming op back to the real radio handle.
@@ -536,20 +523,6 @@ mod tests {
             false,
         );
         assert_eq!(emitted_device(&t.to_client_event(scan_result(REAL))), REAL);
-    }
-
-    #[test]
-    fn evict_drops_reverse_mapping() {
-        let t = configured(
-            Some(IdentifierFormat::Uuid),
-            IdentifierFormat::BluezJson,
-            true,
-            false,
-        );
-        let emitted = emitted_device(&t.to_client_event(scan_result(REAL)));
-        assert_eq!(t.to_real(&emitted), REAL);
-        t.evict(REAL);
-        assert_eq!(t.to_real(&emitted), emitted);
     }
 
     #[test]

@@ -102,6 +102,7 @@ synthesizer if demand appears.
 
 - Round-trip each synthesizer (`synth` then reverse-map) per format.
 - Agent reverse-map lifetime: eviction on disconnect past grace; op routing after translation.
+  (Changed since: see [Reconnecting without a scan](#reconnecting-without-a-scan-added-2026-12-26).)
 - Strict mode: agent passthrough → client surfaces the clear exception on a mismatch.
 - Linux-JVM stub: `.handle` fallback; no attempt to synthesize bluez JSON.
 
@@ -158,6 +159,20 @@ A gap found in review, fixed in both agents plus the client — **no wire change
   unaffected (identity fast-path; handles pass through and stay valid wherever the OS keeps them
   stable across agent restarts). Fixing the restart case would need the wire to carry real handles
   back to the client (rejected in this proposal's non-goals) or persistent agent state.
+
+## Reconnecting without a scan (added 2026-12-26)
+
+- **The gap.** Section 3 above has the reverse map evict an entry once its peripheral is released.
+  That entry was the only thing that could route the handle, and the client still held it. An app
+  that connected again after a drop or a disconnect, without another scan, sent the synthesized
+  handle and got `UNKNOWN_DEVICE`. A scan running at the time hid it by minting the entry again.
+- **The fix.** Entries are no longer evicted on disconnect. The eviction only saved memory, which
+  the 4096-entry cap already bounds, and a kept entry cannot misroute because synthesis is
+  deterministic.
+- **A new connection** still starts with an empty map. The handles of its warm leases are primed as
+  above, and any other handle it kept is looked up among those the backend can name
+  (`BleBackend.knownHandles`, Kotlin agent only). The radio backends name none, so against them the
+  limitation above stands after a relaunch as it does after an agent restart: the client must rescan.
 
 ## Upstream panic on unparseable handles — no client-side pre-screen (added 2026-07-28)
 

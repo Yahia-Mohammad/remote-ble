@@ -20,11 +20,13 @@ class HandleTranslatorTest {
         agent: IdentifierFormat = IdentifierFormat.BLUEZ_JSON,
         negotiated: Boolean = true,
         strict: Boolean = false,
+        known: () -> List<String> = { emptyList() },
     ) = HandleTranslator(
         clientFormat = client,
         agentFormat = agent,
         capabilityNegotiated = negotiated,
         strict = { strict },
+        knownHandles = { known().map(::DeviceHandle) },
     )
 
     private fun scanResult(handle: String) =
@@ -133,12 +135,28 @@ class HandleTranslatorTest {
         assertEquals(real, deviceOf(t.outgoing(scanResult(real))))
     }
 
+    // ---- handles the backend can name (a client that kept one from an earlier connection) ----
+
     @Test
-    fun evictDropsReverseMapping() = runTest {
-        val t = translator(client = IdentifierFormat.UUID)
-        val emitted = deviceOf(t.outgoing(scanResult(real)))
-        assertEquals(real, t.toReal(emitted))
-        t.evict(real)
-        assertEquals(emitted, t.toReal(emitted), "evicted mapping should fall back to identity")
+    fun aHandleNeverIssuedHereRoutesOnceTheBackendKnowsTheDevice() = runTest {
+        var known = listOf("another-device")
+        val t = translator(client = IdentifierFormat.UUID, known = { known })
+        val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
+        assertEquals(kept, t.toReal(kept), "a device the backend cannot name must not be guessed")
+
+        // Asked per lookup, not once: the device may appear after the handshake.
+        known = known + real
+        assertEquals(real, t.toReal(kept))
+
+        // And remembered, so it keeps routing if the backend later forgets the device.
+        known = emptyList()
+        assertEquals(real, t.toReal(kept))
+    }
+
+    @Test
+    fun knownHandlesAreNotConsultedWhenNotTranslating() = runTest {
+        val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
+        assertEquals(kept, translator(IdentifierFormat.UUID, strict = true, known = { listOf(real) }).toReal(kept))
+        assertEquals(kept, translator(IdentifierFormat.STRING, known = { listOf(real) }).toReal(kept))
     }
 }

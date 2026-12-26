@@ -109,6 +109,10 @@ kotlin {
             // Verifies the Koin graph resolves (ClientKoinTest); no network/radio.
             implementation(libs.koin.test)
         }
+        // The Darwin client against a real agent. :agent-core, unlike :agent, builds for macOS.
+        appleTest.dependencies {
+            implementation(project(":agent-core"))
+        }
         // The OkHttp pinned client against a real agent behind its JSSE front, on the host JVM.
         getByName("androidHostTest").dependencies {
             implementation(project(":agent"))

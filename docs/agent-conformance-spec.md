@@ -388,6 +388,10 @@ platform may be unable to represent as its own local identifier. The optional, a
   (in `scan.result`/`scan.batch`, `conn.state`, `bond.state`) in the client's declared format, and
   MUST reverse-map handles on **incoming** ops back to the real radio device so routing is
   unaffected. The mapping MUST be stable for a given real handle within the client session.
+- A handle issued on a connection MUST keep routing for the rest of that connection, including after
+  its peripheral drops or is disconnected: the client still holds it, and connecting again without
+  another scan is how it recovers the link. An agent MAY bound the table (the reference agents keep
+  4096 entries and discard the eldest).
 - Translation is a per-client concern; the value stays **opaque** to the client (§6). Handles are
   still not comparable across clients — `.handle` semantics are unchanged.
 - An agent MAY offer a **strict mode** in which it passes handles through untranslated even when the

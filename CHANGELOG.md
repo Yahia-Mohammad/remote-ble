@@ -71,6 +71,9 @@ protocol version: **1**.
   an Apple client of an Android, Linux or simulated agent that connected again got
   `UNKNOWN_DEVICE`. The mapping now lasts as long as the connection. `agent-rs` forgot it too, on
   an explicit disconnect, and usually relearned it from the event it then sent.
+- **A client's first command could overtake its hello.** The agent then served it without handle
+  translation, so an app that connected to a saved handle as soon as the link was up could get
+  `UNKNOWN_DEVICE`. The session now holds commands back until the hello is sent.
 - **A long scan could cut a translating client off from a device it was using.** Both agents keep
   4096 handles per connection and dropped the first ones seen, in use or not. They now drop the one
   used longest ago.

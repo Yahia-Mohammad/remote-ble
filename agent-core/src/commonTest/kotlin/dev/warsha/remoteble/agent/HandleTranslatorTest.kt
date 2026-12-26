@@ -20,7 +20,7 @@ class HandleTranslatorTest {
         agent: IdentifierFormat = IdentifierFormat.BLUEZ_JSON,
         negotiated: Boolean = true,
         strict: Boolean = false,
-        known: () -> List<String> = { emptyList() },
+        known: () -> Collection<String> = { emptyList() },
     ) = HandleTranslator(
         clientFormat = client,
         agentFormat = agent,
@@ -156,7 +156,40 @@ class HandleTranslatorTest {
     @Test
     fun knownHandlesAreNotConsultedWhenNotTranslating() = runTest {
         val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
-        assertEquals(kept, translator(IdentifierFormat.UUID, strict = true, known = { listOf(real) }).toReal(kept))
-        assertEquals(kept, translator(IdentifierFormat.STRING, known = { listOf(real) }).toReal(kept))
+        var asked = 0
+        val known = { asked++; listOf(real) }
+        assertEquals(kept, translator(IdentifierFormat.UUID, strict = true, known = known).toReal(kept))
+        assertEquals(kept, translator(IdentifierFormat.UUID, negotiated = false, known = known).toReal(kept))
+        assertEquals(kept, translator(IdentifierFormat.STRING, known = known).toReal(kept))
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun aBackendThatFailsToNameItsHandlesKnowsNone() = runTest {
+        // A write resolves its handle on the connection's decode loop, where an exception would end
+        // the client's whole session.
+        val t = translator(IdentifierFormat.UUID, known = { throw ConcurrentModificationException() })
+        val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
+        assertEquals(kept, t.toReal(kept))
+    }
+
+    // ---- the cap ----
+
+    @Test
+    fun aFullTableForgetsTheHandleUsedLongestAgo() = runTest {
+        val t = translator(client = IdentifierFormat.UUID)
+        val operated = t.toClient("operated")
+        val seenAgain = t.toClient("seen-again")
+        val idle = t.toClient("idle")
+        repeat(HandleTranslator.MAX_ENTRIES - 3) { t.toClient("filler-$it") }
+
+        // The client uses one, and hears another advertise; neither may count as old now.
+        assertEquals("operated", t.toReal(operated))
+        t.toClient("seen-again")
+        repeat(3) { t.toClient("newcomer-$it") }
+
+        assertEquals("operated", t.toReal(operated))
+        assertEquals("seen-again", t.toReal(seenAgain))
+        assertEquals(idle, t.toReal(idle), "the table must still be bounded")
     }
 }

@@ -5,9 +5,11 @@ package dev.warsha.remoteble.client
 import com.juul.kable.ExperimentalApi
 import dev.warsha.remoteble.agent.AgentWebSocketServer
 import dev.warsha.remoteble.agent.BleAgentBackend
+import dev.warsha.remoteble.agent.BleBackend
 import dev.warsha.remoteble.agent.SimulatedBleBackend
 import dev.warsha.remoteble.agent.SimulationProfile
 import dev.warsha.remoteble.protocol.CborProtocolCodec
+import dev.warsha.remoteble.protocol.DeviceHandle
 import dev.warsha.remoteble.protocol.IdentifierFormat
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -101,10 +103,14 @@ class SimulatedAgentIdentifierTest {
 
     @Test
     fun aPeripheralReconnectsWithoutAnotherScan() = runBlocking {
-        // What an app does after a link ends: connect again on the peripheral it already has. On a
-        // host whose handles are synthesized, only the agent can turn that handle back into the
-        // simulated device, so it must not forget the handle when the link ends.
-        val backend = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
+        // What an app does after a link ends: connect again on the peripheral it already has. Only
+        // the agent can turn a synthesized handle back into the simulated device, so it must not
+        // forget the handle when the link ends. The backend names no devices here, as a real radio
+        // does not, or it would answer for an agent that had forgotten.
+        val simulated = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
+        val backend = object : BleBackend by simulated {
+            override fun knownHandles() = emptyList<DeviceHandle>()
+        }
         val server = AgentWebSocketServer(port = 0, backend = BleAgentBackend(backend))
             .also { it.startAndAwaitReady() }
         try {
@@ -112,10 +118,12 @@ class SimulatedAgentIdentifierTest {
                 WebSocketAgentTransport("ws://localhost:${server.resolvedPort}/agent", scope, httpClient),
                 CborProtocolCodec(),
                 scope,
+                identifierFormat = IdentifierFormat.UUID, // declared, so a Linux host translates too
             )
             withTimeout(10.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
             // `first()` ends the scan, so nothing re-mints the handle from here on.
             val handle = withTimeout(10.seconds) { RemoteScanner(session).advertisements.first() }.handle
+            assertNotEquals("sim-hrm-1", handle.value)
             val gatt = RemoteGattClient(handle, session)
 
             repeat(3) {
@@ -131,7 +139,7 @@ class SimulatedAgentIdentifierTest {
 
     @Test
     fun aHandleKeptFromAnEarlierSessionConnectsWithoutAScan() = runBlocking {
-        // A relaunched app that saved the identifier: new client, new socket, no lease to resume.
+        // A relaunched app that saved the handle: new client, new socket, no lease to resume.
         val backend = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
         val server = AgentWebSocketServer(port = 0, backend = BleAgentBackend(backend))
             .also { it.startAndAwaitReady() }
@@ -139,11 +147,13 @@ class SimulatedAgentIdentifierTest {
             WebSocketAgentTransport("ws://localhost:${server.resolvedPort}/agent", scope, httpClient),
             CborProtocolCodec(),
             scope,
+            identifierFormat = IdentifierFormat.UUID, // declared, so a Linux host translates too
         ).also { session ->
             withTimeout(10.seconds) { session.transportState.first { it == TransportState.CONNECTED } }
         }
         try {
             val saved = withTimeout(10.seconds) { RemoteScanner(openSession()).advertisements.first() }.handle
+            assertNotEquals("sim-hrm-1", saved.value)
 
             val gatt = RemoteGattClient(saved, openSession())
             gatt.connect()

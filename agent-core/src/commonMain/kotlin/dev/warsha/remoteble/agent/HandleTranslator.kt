@@ -35,8 +35,8 @@ import kotlinx.coroutines.sync.withLock
  *
  * ### Reverse map
  * Synthesis (a hash) isn't invertible, so a `clientHandle → realHandle` table is the one piece of
- * required state. It's bounded ([MAX_ENTRIES], evicting the eldest) so a long scan of a busy area
- * can't grow it without limit.
+ * required state. It's bounded ([MAX_ENTRIES], evicting the one used longest ago) so a long scan of a
+ * busy area can't grow it without limit, nor push out a device the client recently operated on.
  *
  * An entry is **not** dropped when its peripheral disconnects. The client still holds the handle, and
  * connecting again without another scan is the ordinary way to recover a lost link; without the entry
@@ -54,7 +54,7 @@ internal class HandleTranslator(
     private val knownHandles: () -> Collection<DeviceHandle> = { emptyList() },
 ) {
     private val lock = Mutex()
-    private val reverse = LinkedHashMap<String, String>()
+    private val reverse = LinkedHashMap<String, String>() // least recently used first
 
     /** Whether *forward* synthesis is active right now (respects the live strict toggle). */
     private fun translating(): Boolean =
@@ -73,6 +73,7 @@ internal class HandleTranslator(
         val client = synthesize(clientFormat!!, real)
         if (client != real) {
             lock.withLock {
+                reverse.remove(client) // so that it goes back in last, as the most recent
                 reverse[client] = real
                 if (reverse.size > MAX_ENTRIES) {
                     val eldest = reverse.keys.iterator().next()
@@ -103,9 +104,14 @@ internal class HandleTranslator(
      * than once at the handshake, so a device it learns of later in the connection is found too.
      */
     suspend fun toReal(client: String): String {
-        lock.withLock { reverse[client] }?.let { return it }
+        lock.withLock { reverse.remove(client)?.also { reverse[client] = it } }?.let { return it }
         if (!translating()) return client
-        val real = knownHandles().firstOrNull { synthesize(clientFormat!!, it.value) == client } ?: return client
+        // Contained here because a write resolves its handle on the connection's decode loop, where
+        // a backend's exception would end the client's session.
+        val real = runCatchingNonCancellation {
+            knownHandles().firstOrNull { synthesize(clientFormat!!, it.value) == client }
+        }.onFailure { Logger.warn(LogTags.ENGINE) { "backend failed to name its handles: ${it.message}" } }
+            .getOrNull() ?: return client
         toClient(real.value)
         return real.value
     }
@@ -132,7 +138,7 @@ internal class HandleTranslator(
         ad.copy(device = DeviceHandle(toClient(ad.device.value)))
 
     companion object {
-        /** Reverse-map cap. Bounds memory for a client scanning a crowded area; eldest evicted. */
+        /** Reverse-map cap. Bounds memory for a client scanning a crowded area; least recently used evicted. */
         const val MAX_ENTRIES: Int = 4096
 
         /**

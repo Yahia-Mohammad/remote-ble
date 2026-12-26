@@ -1068,6 +1068,25 @@ class BleAgentTest {
     }
 
     @Test
+    fun identifierTranslation_keptHandleRoutesWhenTheBackendNamesTheDevice() = runTest {
+        // The complement of the case above: same fresh connection, no scan and no lease, but the
+        // backend can say which devices it has.
+        val realHandle = DeviceHandle("FA:KE:0A")
+        val radio = FakeBleBackend()
+        val backend = object : BleBackend by radio {
+            override fun knownHandles() = listOf(DeviceHandle("FA:KE:0B"), realHandle)
+        }
+        val fresh = Harness(
+            backgroundScope, backend,
+            capabilities = setOf(Capabilities.IDENTIFIER_TRANSLATION),
+        )
+        fresh.sendHello(setOf(Capabilities.IDENTIFIER_TRANSLATION), IdentifierFormat.UUID)
+
+        fresh.connect(1, DeviceHandle(HandleTranslator.synthesize(IdentifierFormat.UUID, realHandle.value)))
+        assertEquals(listOf(realHandle), radio.connectCalls)
+    }
+
+    @Test
     fun identifierTranslation_strictModePassesHandlesThrough() = runTest {
         val realHandle = DeviceHandle("FA:KE:0A")
         val backend = FakeBleBackend(

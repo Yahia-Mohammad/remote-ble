@@ -291,8 +291,8 @@ class DefaultAgentSession(
      * hands over its own opaque ones. That matters most for a client whose **processes are
      * short-lived**. A synthesized handle is routed back through a per-connection reverse map that
      * a fresh connection primes only from the leases that client still holds, so a handle learned
-     * by scanning in one process is unroutable in the next — while an untranslated agent handle
-     * addresses the same peripheral from any process, and matches what the agent's own dashboard
+     * by scanning in one process is unroutable in the next, unless the agent's backend can name its
+     * devices without a scan (a simulated one can) — while an untranslated agent handle addresses the same peripheral from any process, and matches what the agent's own dashboard
      * and logs show.
      */
     private val identifierFormat: IdentifierFormat? = null,

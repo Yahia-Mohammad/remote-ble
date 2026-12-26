@@ -174,7 +174,7 @@ that Rust lacks.
 | Strict-mode pass-through | ✅ (closure) | ✅ (`Arc<AtomicBool>`) |
 | Reverse-map cap (4096, LRU) | ✅ | ✅ |
 | `prime(warmLeases)` on handshake | ✅ | ✅ |
-| Entry kept when the peripheral disconnects | ✅ | ✅ |
+| Entry kept when the peripheral disconnects | ✅ | ✅ (but on macOS `btleplug` forgets the device itself unless a scan is running, so `connect` can still answer `UNKNOWN_DEVICE`) |
 | Kept handle recognised on a new connection (`BleBackend.knownHandles`) | ✅ (backends that implement it) | ❌ |
 | Forward-translate outgoing events | ✅ | ✅ |
 | Platform identifier format map | ✅ (identical) | ✅ (identical) |

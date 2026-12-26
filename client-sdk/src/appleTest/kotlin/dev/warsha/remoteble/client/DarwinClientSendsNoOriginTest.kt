@@ -8,7 +8,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.websocket.close
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -28,11 +30,12 @@ class DarwinClientSendsNoOriginTest {
             val url = "ws://127.0.0.1:${server.resolvedPort}/agent"
             withTimeout(10.seconds) { client.webSocketSession(url).close() }
             // Proves the acceptance above meant something: the same client is refused with one.
-            assertFailsWith<Exception> {
+            val refusal = assertFailsWith<Exception> {
                 withTimeout(10.seconds) {
                     client.webSocketSession(url) { header(HttpHeaders.Origin, "https://example.com") }.close()
                 }
             }
+            assertFalse(refusal is TimeoutCancellationException, "a hang is not a refusal")
         } finally {
             client.close()
             server.stop(0, 0)

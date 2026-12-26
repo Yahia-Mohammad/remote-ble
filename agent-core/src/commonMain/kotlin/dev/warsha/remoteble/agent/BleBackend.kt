@@ -68,7 +68,9 @@ interface BleBackend {
      * that is currently unreachable, so that connecting to it fails for its real reason rather than
      * as [ErrorKind.UNKNOWN_DEVICE].
      *
-     * Read while an op is being routed, from any thread: answer from memory, and do not throw.
+     * Read while an op is being routed, from any thread, and iterated after it returns: answer from
+     * memory, with a snapshot rather than a live view of a collection that can change. A failure is
+     * logged and counts as knowing none.
      */
     fun knownHandles(): Collection<DeviceHandle> = emptyList()
 

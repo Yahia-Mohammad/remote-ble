@@ -60,11 +60,11 @@ interface BleBackend {
     /**
      * The handles this backend can name without a scan, for a backend that has a fixed or remembered
      * set of devices. Defaults to none, which is right for one that only learns of a device by
-     * hearing it advertise.
+     * hearing it advertise: the agent itself remembers scanned devices ([ScannedDevices]).
      *
      * [HandleTranslator] uses it to route a translated handle a client kept from an earlier
      * connection: a synthesized handle can't be turned back into the real one, only recognised among
-     * known ones. Without it such a client must scan again before it can connect. Include a device
+     * known ones. Without it a client must scan again after the agent restarts. Include a device
      * that is currently unreachable, so that connecting to it fails for its real reason rather than
      * as [ErrorKind.UNKNOWN_DEVICE].
      *

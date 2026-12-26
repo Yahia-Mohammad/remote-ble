@@ -44,7 +44,8 @@ import kotlinx.coroutines.sync.withLock
  * misroute, because synthesis is deterministic: the handle names the same peripheral for good.
  *
  * A handle with no entry — one the client kept from an earlier connection — is looked up among the
- * handles the backend can name ([BleBackend.knownHandles]).
+ * handles the backend can name ([BleBackend.knownHandles]) and the devices earlier connections scanned
+ * ([ScannedDevices]).
  */
 internal class HandleTranslator(
     private val clientFormat: IdentifierFormat?,
@@ -52,6 +53,7 @@ internal class HandleTranslator(
     private val capabilityNegotiated: Boolean,
     private val strict: () -> Boolean,
     private val knownHandles: () -> Collection<DeviceHandle> = { emptyList() },
+    private val scanned: ScannedDevices = ScannedDevices(),
 ) {
     private val lock = Mutex()
     private val reverse = LinkedHashMap<String, String>() // least recently used first
@@ -100,20 +102,27 @@ internal class HandleTranslator(
     /**
      * Client-facing handle → the real radio handle (identity when unmapped/untranslated).
      *
-     * The backend is asked only for a handle this connection never issued, and at that moment rather
-     * than once at the handshake, so a device it learns of later in the connection is found too.
+     * The other sources are asked only for a handle this connection never issued, and at that moment
+     * rather than once at the handshake, so a device learned of later in the connection is found too.
      */
     suspend fun toReal(client: String): String {
-        lock.withLock { reverse.remove(client)?.also { reverse[client] = it } }?.let { return it }
+        lock.withLock { reverse.remove(client)?.also { reverse[client] = it } }?.let {
+            scanned.touch(it)
+            return it
+        }
         if (!translating()) return client
         // Contained here because a write resolves its handle on the connection's decode loop, where
         // a backend's exception would end the client's session.
-        val real = runCatchingNonCancellation {
-            knownHandles().firstOrNull { synthesize(clientFormat!!, it.value) == client }
+        val named = runCatchingNonCancellation {
+            knownHandles().firstOrNull { synthesize(clientFormat!!, it.value) == client }?.value
         }.onFailure { Logger.warn(LogTags.ENGINE) { "backend failed to name its handles: ${it.message}" } }
-            .getOrNull() ?: return client
-        toClient(real.value)
-        return real.value
+            .getOrNull()
+        val real = named
+            ?: scanned.snapshot().lastOrNull { synthesize(clientFormat!!, it) == client }
+            ?: return client
+        toClient(real)
+        scanned.touch(real)
+        return real
     }
 
     /** Rewrite the real [DeviceHandle] carried in an outgoing event into the client's format. */
@@ -134,8 +143,10 @@ internal class HandleTranslator(
         }
     }
 
-    private suspend fun translateAd(ad: AdvertisementDto): AdvertisementDto =
-        ad.copy(device = DeviceHandle(toClient(ad.device.value)))
+    private suspend fun translateAd(ad: AdvertisementDto): AdvertisementDto {
+        scanned.add(ad.device.value)
+        return ad.copy(device = DeviceHandle(toClient(ad.device.value)))
+    }
 
     companion object {
         /** Reverse-map cap. Bounds memory for a client scanning a crowded area; least recently used evicted. */

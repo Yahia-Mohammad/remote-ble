@@ -27,7 +27,7 @@ use crate::protocol::{
 use crate::registry::lease_disclosure;
 use crate::registry::peripheral_lease::{LeaseAcquisition, PeripheralRegistry};
 use crate::registry::write_policy::{self, WritePolicy};
-use crate::translate::{HandleTranslator, agent_identifier_format};
+use crate::translate::{HandleTranslator, ScannedDevices, agent_identifier_format};
 use crate::transport::negotiation::{
     HelloRequest, Negotiation, ProtocolVersionSelection, select_protocol_version,
 };
@@ -214,6 +214,9 @@ struct StatusSource {
     strict_identifiers: Arc<AtomicBool>,
     live_sessions: Arc<LiveSessionRegistry>,
     device_names: Arc<DeviceNames>,
+    /// Not a status input either: here because it is agent-wide and this already reaches every
+    /// connection. See [ScannedDevices].
+    scanned_devices: Arc<ScannedDevices>,
     /// Per-principal write allowlist (U7). Lives here rather than a new `ExecuteContext` field
     /// because it's an agent-wide fact `agent.status` already reports (`writePolicyEnforced`) and
     /// exactly the two write-bearing ops need it otherwise — the same shape as the rest of this
@@ -776,6 +779,7 @@ impl AgentServer {
             strict_identifiers: config.strict_identifiers.clone(),
             live_sessions: live_sessions.clone(),
             device_names: Arc::new(DeviceNames::default()),
+            scanned_devices: Arc::default(),
             // Cloned rather than moved: `config` as a whole is still stored on `Self` below.
             write_policy: Arc::new(config.write_policy.clone()),
         });
@@ -944,6 +948,7 @@ impl AgentServer {
             strict_identifiers: strict.clone(),
             live_sessions: live_sessions.clone(),
             device_names: Arc::new(DeviceNames::default()),
+            scanned_devices: Arc::default(),
             write_policy: Arc::new(WritePolicy::permissive()),
         });
         Self::accept_connection_with_scan(
@@ -1241,6 +1246,7 @@ impl AgentServer {
                 strict_identifiers: strict.clone(),
                 live_sessions: live_sessions.clone(),
                 device_names: Arc::new(DeviceNames::default()),
+                scanned_devices: Arc::default(),
                 write_policy: Arc::new(WritePolicy::permissive()),
             }),
             operator_scope: false,
@@ -1284,7 +1290,10 @@ impl AgentServer {
         let (mut ws_sender, mut ws_receiver) = ws_stream.split();
         // Per-connection handle translator (capability `identifier.translate`). Identity until a
         // ClientHello configures it; shared with the event pump (forward) and op tasks (reverse).
-        let translator = Arc::new(HandleTranslator::new(agent_identifier_format(), strict));
+        let translator = Arc::new(
+            HandleTranslator::new(agent_identifier_format(), strict)
+                .remembering(status.source.scanned_devices.clone()),
+        );
         // Bounded so a stalled/slow client can't make outbound buffers grow without limit.
         // Replies apply backpressure (await space, bounded by the in-flight-op semaphore);
         // events are shed on overflow (a flood of notifications must never block the radio).
@@ -2853,6 +2862,8 @@ mod tests {
         /// Configured operator secret, if this harness's agent has one. Per-client scope is chosen
         /// by whether [ScanWsHarness::operator_client] sends it.
         operator_token: Option<String>,
+        /// What every client this harness opens declares in its hello.
+        identifier_format: Option<crate::protocol::op::IdentifierFormat>,
     }
 
     impl ScanWsHarness {
@@ -2884,9 +2895,11 @@ mod tests {
                     strict_identifiers: strict,
                     live_sessions,
                     device_names: Arc::new(DeviceNames::default()),
+                    scanned_devices: Arc::default(),
                     write_policy: Arc::new(WritePolicy::permissive()),
                 }),
                 operator_token: None,
+                identifier_format: None,
             }
         }
 
@@ -3006,7 +3019,7 @@ mod tests {
                     min_version: 1,
                     max_version: 1,
                     capabilities: offered,
-                    identifier_format: None,
+                    identifier_format: self.identifier_format,
                 })
                 .expect("hello must encode")
                 .into(),
@@ -3226,6 +3239,51 @@ mod tests {
             .is_err()
         );
         first.close().await;
+        second.close().await;
+    }
+
+    /// A relaunched app that saved the handle: new client, new socket, no lease to resume.
+    #[tokio::test]
+    async fn a_handle_kept_from_an_earlier_connection_connects_without_a_scan() {
+        use crate::protocol::frame::capabilities::IDENTIFIER_TRANSLATION;
+        use crate::protocol::op::IdentifierFormat;
+
+        let mut harness =
+            ScanWsHarness::new(ScanConcurrencyMode::Multiplexed, Duration::from_secs(1));
+        // Any format this host's own handles are not in, so that they are translated.
+        harness.identifier_format = Some(match agent_identifier_format() {
+            IdentifierFormat::MacAddress => IdentifierFormat::Uuid,
+            _ => IdentifierFormat::MacAddress,
+        });
+        let translate = &[IDENTIFIER_TRANSLATION];
+
+        let mut first = harness.client("app-1", translate, translate).await;
+        let scan = Op::ScanStart {
+            scan_id: 1,
+            filters: vec![],
+        };
+        send_command(&mut first.ws, 1, scan).await;
+        assert!(matches!(
+            recv_reply(&mut first.ws).await,
+            OpResult::Ok { .. }
+        ));
+        harness.wait_for_scan_start(1).await;
+        harness
+            .fake
+            .emit_scan(test_advertisement("real", None, None, -50))
+            .await;
+        let kept = recv_scan_result(&mut first.ws, 1).await.device;
+        assert_ne!(kept.value, "real");
+        first.close().await;
+
+        let mut second = harness.client("app-2", translate, translate).await;
+        send_command(&mut second.ws, 1, Op::Connect { device: kept }).await;
+        assert!(matches!(
+            recv_reply(&mut second.ws).await,
+            OpResult::Ok { .. }
+        ));
+        let connected: Vec<String> = harness.fake.holders.lock().keys().cloned().collect();
+        assert_eq!(connected, ["real"]);
         second.close().await;
     }
 
@@ -5096,6 +5154,7 @@ mod tests {
                 strict_identifiers: strict.clone(),
                 live_sessions: Arc::new(LiveSessionRegistry::default()),
                 device_names: Arc::new(DeviceNames::default()),
+                scanned_devices: Arc::default(),
                 write_policy: Arc::new(WritePolicy::permissive()),
             }),
             operator_scope: false,
@@ -5766,6 +5825,7 @@ mod tests {
                     strict_identifiers: Arc::new(AtomicBool::new(false)),
                     live_sessions: Arc::new(LiveSessionRegistry::default()),
                     device_names: Arc::new(DeviceNames::default()),
+                    scanned_devices: Arc::default(),
                     write_policy: Arc::new(WritePolicy::permissive()),
                 }),
                 operator_scope: false,
@@ -5788,6 +5848,7 @@ mod tests {
                     strict_identifiers: Arc::new(AtomicBool::new(false)),
                     live_sessions: Arc::new(LiveSessionRegistry::default()),
                     device_names: Arc::new(DeviceNames::default()),
+                    scanned_devices: Arc::default(),
                     write_policy: Arc::new(denying_everything("owner")),
                 }),
                 operator_scope: false,

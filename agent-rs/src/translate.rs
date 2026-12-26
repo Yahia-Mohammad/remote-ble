@@ -44,36 +44,77 @@ pub fn needs_rewrite(client: IdentifierFormat, agent: IdentifierFormat) -> bool 
     }
 }
 
-struct Inner {
-    /// `Some(format)` once a handshake configured active translation; `None` = identity.
-    synth: Option<IdentifierFormat>,
-    /// Client-facing handle → the real one, and the [`Self::clock`] tick it was last used at.
-    reverse: HashMap<String, (String, u64)>,
-    /// The same handles by that tick, least recently used first.
+/// A map of at most [`MAX_ENTRIES`] handles that evicts the one used longest ago.
+#[derive(Default)]
+struct RecentMap<V> {
+    /// Each value, and the [`Self::clock`] tick it was last used at.
+    entries: HashMap<String, (V, u64)>,
+    /// The same keys by that tick, least recently used first.
     by_use: BTreeMap<u64, String>,
     clock: u64,
 }
 
-impl Inner {
-    /// Records `client` → `real` as the most recently used entry, evicting past the cap.
-    fn remember(&mut self, client: &str, real: &str) {
+impl<V: Clone> RecentMap<V> {
+    /// Records `key` as the most recently used entry, evicting past the cap.
+    fn insert(&mut self, key: &str, value: V) {
         self.clock += 1;
-        let entry = (real.to_string(), self.clock);
-        if let Some((_, last_used)) = self.reverse.insert(client.to_string(), entry) {
+        if let Some((_, last_used)) = self.entries.insert(key.to_string(), (value, self.clock)) {
             self.by_use.remove(&last_used);
         }
-        self.by_use.insert(self.clock, client.to_string());
+        self.by_use.insert(self.clock, key.to_string());
         if self.by_use.len() > MAX_ENTRIES
             && let Some((_, oldest)) = self.by_use.pop_first()
         {
-            self.reverse.remove(&oldest);
+            self.entries.remove(&oldest);
         }
     }
+
+    /// The value for `key`, which becomes the most recently used entry.
+    fn get(&mut self, key: &str) -> Option<V> {
+        let (value, _) = self.entries.get(key).cloned()?;
+        self.insert(key, value.clone());
+        Some(value)
+    }
+}
+
+/// The devices this agent has reported to translating clients in scan results, by real radio handle.
+///
+/// [`HandleTranslator`]'s own table lasts as long as its connection, so on its own a client that
+/// reconnects would have to scan again before a handle it kept meant anything. One instance is
+/// shared across every connection and outlives them, so the agent can recognise such a handle. It
+/// holds nothing across an agent restart.
+///
+/// Only a scan result adds a device. A handle that merely passed through, in an op or in the event
+/// an op caused, may be one a client made up, and must not push out a device the radio really heard.
+#[derive(Default)]
+pub struct ScannedDevices(Mutex<RecentMap<()>>);
+
+impl ScannedDevices {
+    fn add(&self, handle: &str) {
+        self.0.lock().insert(handle, ());
+    }
+
+    /// Marks `handle` as used, if it is here, so that a device in use outlasts ones only passing by.
+    fn touch(&self, handle: &str) {
+        self.0.lock().get(handle);
+    }
+
+    fn snapshot(&self) -> Vec<String> {
+        self.0.lock().by_use.values().cloned().collect()
+    }
+}
+
+struct Inner {
+    /// `Some(format)` once a handshake configured active translation; `None` = identity.
+    synth: Option<IdentifierFormat>,
+    /// Client-facing handle → the real one.
+    reverse: RecentMap<String>,
 }
 
 pub struct HandleTranslator {
     agent_format: IdentifierFormat,
     strict: Arc<AtomicBool>,
+    scanned: Arc<ScannedDevices>,
     inner: Mutex<Inner>,
 }
 
@@ -82,13 +123,19 @@ impl HandleTranslator {
         Self {
             agent_format,
             strict,
+            scanned: Arc::default(),
             inner: Mutex::new(Inner {
                 synth: None,
-                reverse: HashMap::new(),
-                by_use: BTreeMap::new(),
-                clock: 0,
+                reverse: RecentMap::default(),
             }),
         }
+    }
+
+    /// Shares the agent-wide memory of scanned devices, so a translated handle a client kept from an
+    /// earlier connection still routes. Without it only this connection's own handles do.
+    pub fn remembering(mut self, scanned: Arc<ScannedDevices>) -> Self {
+        self.scanned = scanned;
+        self
     }
 
     /// Apply the client's handshake: enable translation iff it negotiated the capability and its
@@ -122,7 +169,7 @@ impl HandleTranslator {
         };
         let client = synthesize(fmt, real);
         if client != real {
-            inner.remember(&client, real);
+            inner.reverse.insert(&client, real.to_string());
         }
         client
     }
@@ -140,11 +187,24 @@ impl HandleTranslator {
 
     /// Client-facing handle → the real radio handle (identity when unmapped/untranslated).
     pub fn to_real(&self, client: &str) -> String {
-        let mut inner = self.inner.lock();
-        let Some((real, _)) = inner.reverse.get(client).cloned() else {
-            return client.to_string();
+        let (issued, synth) = {
+            let mut inner = self.inner.lock();
+            (inner.reverse.get(client), inner.synth)
         };
-        inner.remember(client, &real);
+        let real = match (issued, synth) {
+            (Some(real), _) => real,
+            // Not issued on this connection: one the client kept from an earlier one, perhaps.
+            (None, Some(fmt)) if !self.strict.load(Ordering::Relaxed) => {
+                let known = self.scanned.snapshot();
+                let Some(real) = known.into_iter().rfind(|h| synthesize(fmt, h) == client) else {
+                    return client.to_string();
+                };
+                self.to_client(&real);
+                real
+            }
+            _ => return client.to_string(),
+        };
+        self.scanned.touch(&real);
         real
     }
 
@@ -203,10 +263,12 @@ impl HandleTranslator {
     }
 
     fn translate_ad(&self, ad: AdvertisementDto) -> AdvertisementDto {
+        let client = self.to_client(&ad.device.value);
+        if client != ad.device.value {
+            self.scanned.add(&ad.device.value);
+        }
         AdvertisementDto {
-            device: DeviceHandle {
-                value: self.to_client(&ad.device.value),
-            },
+            device: DeviceHandle { value: client },
             ..ad
         }
     }
@@ -537,6 +599,75 @@ mod tests {
             false,
         );
         assert_eq!(emitted_device(&t.to_client_event(scan_result(REAL))), REAL);
+    }
+
+    fn remembering(scanned: &Arc<ScannedDevices>, client: IdentifierFormat) -> HandleTranslator {
+        configured(Some(client), IdentifierFormat::BluezJson, true, false)
+            .remembering(scanned.clone())
+    }
+
+    #[test]
+    fn a_scanned_device_routes_on_a_later_connection() {
+        let scanned = Arc::new(ScannedDevices::default());
+        let first = remembering(&scanned, IdentifierFormat::Uuid);
+        let issued = emitted_device(&first.to_client_event(scan_result(REAL)));
+        drop(first);
+
+        let second = remembering(&scanned, IdentifierFormat::Uuid);
+        assert_eq!(second.to_real(&issued), REAL);
+        // The real handle is what is remembered, so it serves a client of another format too.
+        let mac = synthesize(IdentifierFormat::MacAddress, REAL);
+        let third = remembering(&scanned, IdentifierFormat::MacAddress);
+        assert_eq!(third.to_real(&mac), REAL);
+    }
+
+    #[test]
+    fn a_scanned_device_is_not_consulted_when_not_translating() {
+        let scanned = Arc::new(ScannedDevices::default());
+        let issued = emitted_device(
+            &remembering(&scanned, IdentifierFormat::Uuid).to_client_event(scan_result(REAL)),
+        );
+
+        let any_string = remembering(&scanned, IdentifierFormat::String);
+        assert_eq!(any_string.to_real(&issued), issued);
+        let strict = configured(
+            Some(IdentifierFormat::Uuid),
+            IdentifierFormat::BluezJson,
+            true,
+            true,
+        )
+        .remembering(scanned);
+        assert_eq!(strict.to_real(&issued), issued);
+    }
+
+    #[test]
+    fn only_a_scan_result_is_remembered() {
+        // A failed connect reports the state of whatever handle the client sent.
+        let scanned = Arc::new(ScannedDevices::default());
+        let t = remembering(&scanned, IdentifierFormat::Uuid);
+        t.to_client("made-up");
+        t.to_real("made-up-too");
+        assert!(scanned.snapshot().is_empty());
+    }
+
+    #[test]
+    fn the_memory_is_bounded_and_keeps_a_device_in_use() {
+        let scanned = Arc::new(ScannedDevices::default());
+        let t = remembering(&scanned, IdentifierFormat::Uuid);
+        let in_use = emitted_device(&t.to_client_event(scan_result("in-use")));
+        t.to_client_event(scan_result("idle"));
+        for i in 0..MAX_ENTRIES - 2 {
+            t.to_client_event(scan_result(&format!("filler-{i}")));
+        }
+
+        // Connected, so it no longer advertises, but the client keeps using it.
+        t.to_real(&in_use);
+        t.to_client_event(scan_result("newcomer"));
+
+        let remembered = scanned.snapshot();
+        assert_eq!(remembered.len(), MAX_ENTRIES);
+        assert!(remembered.iter().any(|h| h == "in-use"));
+        assert!(!remembered.iter().any(|h| h == "idle"));
     }
 
     #[test]

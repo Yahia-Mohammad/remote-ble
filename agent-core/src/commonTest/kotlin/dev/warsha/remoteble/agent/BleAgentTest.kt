@@ -87,6 +87,7 @@ class BleAgentTest {
         monitor: AgentMonitor? = null,
         operatorScope: Boolean = false,
         writePolicy: WritePolicy = WritePolicy.permissive(),
+        scannedDevices: ScannedDevices = ScannedDevices(),
     ) {
         private val codec = CborProtocolCodec()
         private val toAgent = Channel<ByteArray>(Channel.UNLIMITED)
@@ -142,6 +143,7 @@ class BleAgentTest {
                 monitor = monitor,
                 operatorScope = operatorScope,
                 writePolicy = writePolicy,
+                scannedDevices = scannedDevices,
             )
             agent.start()
         }
@@ -988,11 +990,11 @@ class BleAgentTest {
     }
 
     @Test
-    fun identifierTranslation_synthesizedHandleFromAnEarlierConnectionDoesNotRoute() = runTest {
+    fun identifierTranslation_synthesizedHandleFromBeforeAnAgentRestartDoesNotRoute() = runTest {
         // The behaviour the STRING opt-out above exists to avoid, pinned so it cannot change
-        // silently: the reverse map is per connection and primed only from leases, so with a
-        // backend that cannot name its devices (the default [BleBackend.knownHandles]) a handle a
-        // translating client scanned in one connection is meaningless in the next.
+        // silently: nothing is kept across a restart, so with a backend that cannot name its devices
+        // (the default [BleBackend.knownHandles]) a handle a translating client got from the
+        // previous process is meaningless in this one.
         val realHandle = DeviceHandle("FA:KE:0A")
         val backend = FakeBleBackend()
         val synthesized = HandleTranslator.synthesize(IdentifierFormat.UUID, realHandle.value)
@@ -1065,6 +1067,26 @@ class BleAgentTest {
 
         h.connect(5, issued)
         assertEquals(listOf(realHandle, realHandle), backend.connectCalls)
+    }
+
+    @Test
+    fun identifierTranslation_keptHandleRoutesWhenAnEarlierConnectionScannedIt() = runTest {
+        val realHandle = DeviceHandle("FA:KE:0A")
+        val backend = FakeBleBackend(advertisements = listOf(AdvertisementDto(device = realHandle, rssi = -55)))
+        val scannedDevices = ScannedDevices()
+        fun connection(id: Long) = Harness(
+            backgroundScope, backend, clientId = id,
+            capabilities = setOf(Capabilities.IDENTIFIER_TRANSLATION),
+            scannedDevices = scannedDevices,
+        )
+        val first = connection(1)
+        val issued = first.learnTranslatedHandle(realHandle)
+        first.close()
+
+        val second = connection(2)
+        second.sendHello(setOf(Capabilities.IDENTIFIER_TRANSLATION), IdentifierFormat.UUID)
+        second.connect(1, issued)
+        assertEquals(listOf(realHandle), backend.connectCalls)
     }
 
     @Test

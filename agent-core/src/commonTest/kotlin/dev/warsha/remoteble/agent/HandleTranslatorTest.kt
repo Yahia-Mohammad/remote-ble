@@ -2,6 +2,7 @@ package dev.warsha.remoteble.agent
 
 import dev.warsha.remoteble.protocol.AdvertisementDto
 import dev.warsha.remoteble.protocol.AgentEvent
+import dev.warsha.remoteble.protocol.BleConnState
 import dev.warsha.remoteble.protocol.DeviceHandle
 import dev.warsha.remoteble.protocol.IdentifierFormat
 import kotlin.test.Test
@@ -21,12 +22,14 @@ class HandleTranslatorTest {
         negotiated: Boolean = true,
         strict: Boolean = false,
         known: () -> Collection<String> = { emptyList() },
+        scanned: ScannedDevices = ScannedDevices(),
     ) = HandleTranslator(
         clientFormat = client,
         agentFormat = agent,
         capabilityNegotiated = negotiated,
         strict = { strict },
         knownHandles = { known().map(::DeviceHandle) },
+        scanned = scanned,
     )
 
     private fun scanResult(handle: String) =
@@ -171,6 +174,54 @@ class HandleTranslatorTest {
         val t = translator(IdentifierFormat.UUID, known = { throw ConcurrentModificationException() })
         val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
         assertEquals(kept, t.toReal(kept))
+    }
+
+    // ---- devices scanned over an earlier connection ----
+
+    @Test
+    fun aScannedDeviceRoutesOnALaterConnection() = runTest {
+        val scanned = ScannedDevices()
+        val issued = deviceOf(translator(IdentifierFormat.UUID, scanned = scanned).outgoing(scanResult(real)))
+
+        assertEquals(real, translator(IdentifierFormat.UUID, scanned = scanned).toReal(issued))
+        // The real handle is what is remembered, so it serves a client of another format too.
+        val mac = HandleTranslator.synthesize(IdentifierFormat.MAC_ADDRESS, real)
+        assertEquals(real, translator(IdentifierFormat.MAC_ADDRESS, scanned = scanned).toReal(mac))
+    }
+
+    @Test
+    fun aScannedDeviceIsNotConsultedWhenNotTranslating() = runTest {
+        val scanned = ScannedDevices()
+        val issued = deviceOf(translator(IdentifierFormat.UUID, scanned = scanned).outgoing(scanResult(real)))
+        assertEquals(issued, translator(IdentifierFormat.UUID, strict = true, scanned = scanned).toReal(issued))
+        assertEquals(issued, translator(IdentifierFormat.STRING, scanned = scanned).toReal(issued))
+    }
+
+    @Test
+    fun onlyAScanResultIsRemembered() = runTest {
+        // A failed connect reports the state of whatever handle the client sent.
+        val scanned = ScannedDevices()
+        val t = translator(IdentifierFormat.UUID, scanned = scanned)
+        t.outgoing(AgentEvent.ConnectionState(DeviceHandle("made-up"), BleConnState.DISCONNECTED))
+        t.toReal("made-up-too")
+        assertEquals(emptyList(), scanned.snapshot())
+    }
+
+    @Test
+    fun theMemoryIsBoundedAndKeepsADeviceInUse() = runTest {
+        val scanned = ScannedDevices()
+        val t = translator(IdentifierFormat.UUID, scanned = scanned)
+        val inUse = deviceOf(t.outgoing(scanResult("in-use")))
+        t.outgoing(scanResult("idle"))
+        repeat(HandleTranslator.MAX_ENTRIES - 2) { t.outgoing(scanResult("filler-$it")) }
+
+        t.toReal(inUse) // connected, so it no longer advertises, but the client keeps using it
+        t.outgoing(scanResult("newcomer"))
+
+        val remembered = scanned.snapshot()
+        assertEquals(HandleTranslator.MAX_ENTRIES, remembered.size)
+        assertTrue("in-use" in remembered)
+        assertFalse("idle" in remembered)
     }
 
     // ---- the cap ----

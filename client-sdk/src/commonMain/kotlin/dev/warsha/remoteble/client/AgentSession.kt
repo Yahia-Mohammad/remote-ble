@@ -290,11 +290,10 @@ class DefaultAgentSession(
      * A consumer that never constructs an `Identifier` should declare [IdentifierFormat.STRING]
      * instead: it means "any string fits", so the agent stops synthesizing per-client handles and
      * hands over its own opaque ones. That matters most for a client whose **processes are
-     * short-lived**. A synthesized handle is routed back through a per-connection reverse map that
-     * a fresh connection primes only from the leases that client still holds, so a handle learned
-     * by scanning in one process is unroutable in the next, unless the agent's backend can name its
-     * devices without a scan (a simulated one can) — while an untranslated agent handle addresses the same peripheral from any process, and matches what the agent's own dashboard
-     * and logs show.
+     * short-lived**. A synthesized handle can be routed back only by an agent that remembers the
+     * device: one that has restarted since the scan does not, nor does any up to 0.16.1 on a new
+     * connection. An untranslated agent handle addresses the same peripheral from any process, and
+     * matches what the agent's own dashboard and logs show.
      */
     private val identifierFormat: IdentifierFormat? = null,
 ) : AgentSession {

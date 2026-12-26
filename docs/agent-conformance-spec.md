@@ -404,10 +404,14 @@ platform may be unable to represent as its own local identifier. The optional, a
   implements both this capability and ownership leases MUST re-establish the reverse mappings for
   the leases the reconnecting client still holds — the reference agents re-mint them
   deterministically from the held real handles when the `hello` configures translation. Without
-  this, reconcile-on-reconnect silently fails for translated clients. (After an agent restart
-  there are no leases to re-seed from; a translated client must rescan — a documented limitation.)
-  An agent that knows its devices without scanning MAY also recognise any other handle the client
-  kept, by synthesizing the handles of those devices and comparing.
+  this, reconcile-on-reconnect silently fails for translated clients.
+- **Handles kept from an earlier connection.** An agent SHOULD also recognise a handle that it
+  issued on an earlier connection and that no lease covers, so a relaunched client can connect
+  without another scan. It does so by synthesizing the handles of the devices it knows and
+  comparing. The reference agents remember the 4096 most recently used devices from scan results
+  sent to translated clients; a handle that only a client has named SHOULD NOT be remembered.
+  After an agent restart that memory is empty, so a translated client must rescan (a documented
+  limitation), unless the agent knows its devices some other way.
 
 This is a backward-compatible `1.x` addition: peers that don't name the capability are unaffected.
 

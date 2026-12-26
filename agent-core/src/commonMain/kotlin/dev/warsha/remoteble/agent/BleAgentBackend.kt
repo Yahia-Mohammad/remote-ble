@@ -43,6 +43,8 @@ class BleAgentBackend(
     // Per-principal write allowlist (U7). Permissive by default, matching pre-U7 behaviour.
     private val writePolicy: WritePolicy = WritePolicy.permissive(),
 ) : AgentBackend {
+    private val scannedDevices = ScannedDevices()
+
     override fun serve(incoming: Flow<ByteArray>, outgoing: suspend (ByteArray) -> Unit, scope: CoroutineScope, connectionId: Long, clientKey: String, operatorScope: Boolean): Job =
         BleAgent(
             incoming, outgoing, scope, backend,
@@ -58,6 +60,7 @@ class BleAgentBackend(
             monitor = monitor,
             operatorScope = operatorScope,
             writePolicy = writePolicy,
+            scannedDevices = scannedDevices,
             // agentFormat is left to BleAgent's default (backend.handleFormat) — one source of
             // truth for the format the wire's handles are in.
         ).start()

@@ -123,6 +123,9 @@ class BleAgent(
     // advisory (it lives in a file the calling agent can edit). Permissive by default so nothing
     // changes for a consumer that never configures one.
     private val writePolicy: WritePolicy = WritePolicy.permissive(),
+    // Agent-wide memory of scanned devices, so a translated handle a client kept from an earlier
+    // connection still routes. Defaults to a private one, which remembers only this connection's.
+    private val scannedDevices: ScannedDevices = ScannedDevices(),
 ) {
     init {
         require(maxActiveScans in 1..MAX_ACTIVE_SCANS) { "maxActiveScans must be 1..$MAX_ACTIVE_SCANS" }
@@ -1050,6 +1053,7 @@ class BleAgent(
                 capabilityNegotiated = Capabilities.IDENTIFIER_TRANSLATION in negotiated,
                 strict = { strictMode.enabled },
                 knownHandles = backend::knownHandles,
+                scanned = scannedDevices,
             )
             // A reconnecting client (same clientKey, within transportGrace) still holds handles
             // minted by its previous connection's translator — and will replay ops with them

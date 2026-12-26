@@ -18,6 +18,14 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+### Added
+
+- **`BleBackend.knownHandles()`.** A backend with a fixed or remembered set of devices can name
+  their handles, and the agent then recognises a translated handle that a client kept from an
+  earlier connection, so a relaunched app connects to a saved handle without scanning first.
+  It defaults to none, which leaves existing backends as they were. The simulated backend
+  implements it.
+
 ### Security
 
 - **`agent-rs`: one write could abort the agent.** A `write` or descriptor write whose value
@@ -58,6 +66,17 @@ protocol version: **1**.
 
 ### Fixed
 
+- **A client with translated handles could not reconnect without another scan.** The Kotlin agent
+  forgot what a synthesized handle stood for as soon as its peripheral dropped or disconnected, so
+  an Apple client of an Android, Linux or simulated agent that connected again got
+  `UNKNOWN_DEVICE`. The mapping now lasts as long as the connection. `agent-rs` forgot it too, on
+  an explicit disconnect, and usually relearned it from the event it then sent.
+- **A client's first command could overtake its hello.** The agent then served it without handle
+  translation, so an app that connected to a saved handle as soon as the link was up could get
+  `UNKNOWN_DEVICE`. The session now holds commands back until the hello is sent.
+- **A long scan could cut a translating client off from a device it was using.** Both agents keep
+  4096 handles per connection and dropped the first ones seen, in use or not. They now drop the one
+  used longest ago.
 - **`agent-rs`: a resumed lease is told when its link drops.** A client that reconnected within
   the transport grace resumes its lease without reconnecting the radio, and the agent went on
   reporting that device's unsolicited drop to the connection that had gone. The resuming

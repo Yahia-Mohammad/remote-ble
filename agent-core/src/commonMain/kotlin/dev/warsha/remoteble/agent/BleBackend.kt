@@ -58,6 +58,23 @@ interface BleBackend {
     val handleFormat: IdentifierFormat get() = agentIdentifierFormat()
 
     /**
+     * The handles this backend can name without a scan, for a backend that has a fixed or remembered
+     * set of devices. Defaults to none, which is right for one that only learns of a device by
+     * hearing it advertise.
+     *
+     * [HandleTranslator] uses it to route a translated handle a client kept from an earlier
+     * connection: a synthesized handle can't be turned back into the real one, only recognised among
+     * known ones. Without it such a client must scan again before it can connect. Include a device
+     * that is currently unreachable, so that connecting to it fails for its real reason rather than
+     * as [ErrorKind.UNKNOWN_DEVICE].
+     *
+     * Read while an op is being routed, from any thread, and iterated after it returns: answer from
+     * memory, with a snapshot rather than a live view of a collection that can change. A failure is
+     * logged and counts as knowing none.
+     */
+    fun knownHandles(): Collection<DeviceHandle> = emptyList()
+
+    /**
      * A hot stream of unsolicited BLE drops the backend detects *natively* — e.g. Kable's
      * `Peripheral.state` transitioning to Disconnected — so a drop is surfaced promptly and with a
      * [ConnectionDrop.reason], rather than only via [ConnectionWatcher]'s periodic polling. Default:

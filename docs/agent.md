@@ -144,6 +144,10 @@ does in the bundled agents. Rules for a backend:
 - **Override `handleFormat`** when your handles are not the host radio's native ids (as
   `SimulatedBleBackend` does with `IdentifierFormat.STRING`), or `HandleTranslator` will skip the
   rewrite a client needs.
+- **Name your devices in `knownHandles()`** if you know them without scanning. A client whose
+  handles are translated can then connect to one it saved in an earlier run; otherwise it has to
+  scan again first. Return a snapshot, list devices that are off or unreachable too, and fail their
+  `connect` with `CONNECTION_FAILED`.
 - **Report unsolicited drops on `connectionDrops()`**, not explicit disconnects.
 - **Answer `isConnected` from your own state.** The watcher reads it every second and takes one
   `false` for a leased device as a drop; override `checkLiveness` too if you can probe a link that

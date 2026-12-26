@@ -48,6 +48,8 @@ class SimulatedBleBackend(
     // HandleTranslator would then skip the rewrite a UUID client needs and hand it "sim-hrm-1".
     override val handleFormat: IdentifierFormat = IdentifierFormat.STRING
 
+    override fun knownHandles(): Collection<DeviceHandle> = peripherals.keys
+
     override fun connectionDrops(): Flow<ConnectionDrop> = drops
 
     override fun scan(filters: List<ScanFilter>): Flow<AdvertisementDto> = flow {

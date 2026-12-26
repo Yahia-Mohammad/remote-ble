@@ -277,7 +277,6 @@ class BleAgent(
                 observer.onClientLog(clientId, "unsolicited disconnect: $handle")
                 Logger.info(LogTags.ENGINE) { "unsolicited disconnect [c=$clientId dev=$handle reason=${reason?.message}]" }
                 emit(AgentEvent.ConnectionState(DeviceHandle(handle), BleConnState.DISCONNECTED, reason = reason))
-                translator.evict(handle)
                 evictWriteChain(handle)
             } catch (e: CancellationException) {
                 throw e
@@ -720,7 +719,6 @@ class BleAgent(
         observer.onClientLog(clientId, "disconnected ${device.value}")
         Logger.info(LogTags.ENGINE) { "device disconnected [c=$clientId dev=${device.value}]" }
         emit(AgentEvent.ConnectionState(device, BleConnState.DISCONNECTED))
-        translator.evict(device.value)
         evictWriteChain(device.value)
         return result.fold(onSuccess = { OpResult.Ok() }, onFailure = { throw it })
     }
@@ -1051,6 +1049,7 @@ class BleAgent(
                 agentFormat = agentFormat,
                 capabilityNegotiated = Capabilities.IDENTIFIER_TRANSLATION in negotiated,
                 strict = { strictMode.enabled },
+                knownHandles = backend::knownHandles,
             )
             // A reconnecting client (same clientKey, within transportGrace) still holds handles
             // minted by its previous connection's translator — and will replay ops with them

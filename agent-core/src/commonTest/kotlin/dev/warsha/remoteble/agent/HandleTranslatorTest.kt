@@ -20,11 +20,13 @@ class HandleTranslatorTest {
         agent: IdentifierFormat = IdentifierFormat.BLUEZ_JSON,
         negotiated: Boolean = true,
         strict: Boolean = false,
+        known: () -> Collection<String> = { emptyList() },
     ) = HandleTranslator(
         clientFormat = client,
         agentFormat = agent,
         capabilityNegotiated = negotiated,
         strict = { strict },
+        knownHandles = { known().map(::DeviceHandle) },
     )
 
     private fun scanResult(handle: String) =
@@ -133,12 +135,61 @@ class HandleTranslatorTest {
         assertEquals(real, deviceOf(t.outgoing(scanResult(real))))
     }
 
+    // ---- handles the backend can name (a client that kept one from an earlier connection) ----
+
     @Test
-    fun evictDropsReverseMapping() = runTest {
+    fun aHandleNeverIssuedHereRoutesOnceTheBackendKnowsTheDevice() = runTest {
+        var known = listOf("another-device")
+        val t = translator(client = IdentifierFormat.UUID, known = { known })
+        val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
+        assertEquals(kept, t.toReal(kept), "a device the backend cannot name must not be guessed")
+
+        // Asked per lookup, not once: the device may appear after the handshake.
+        known = known + real
+        assertEquals(real, t.toReal(kept))
+
+        // And remembered, so it keeps routing if the backend later forgets the device.
+        known = emptyList()
+        assertEquals(real, t.toReal(kept))
+    }
+
+    @Test
+    fun knownHandlesAreNotConsultedWhenNotTranslating() = runTest {
+        val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
+        var asked = 0
+        val known = { asked++; listOf(real) }
+        assertEquals(kept, translator(IdentifierFormat.UUID, strict = true, known = known).toReal(kept))
+        assertEquals(kept, translator(IdentifierFormat.UUID, negotiated = false, known = known).toReal(kept))
+        assertEquals(kept, translator(IdentifierFormat.STRING, known = known).toReal(kept))
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun aBackendThatFailsToNameItsHandlesKnowsNone() = runTest {
+        // A write resolves its handle on the connection's decode loop, where an exception would end
+        // the client's whole session.
+        val t = translator(IdentifierFormat.UUID, known = { throw ConcurrentModificationException() })
+        val kept = HandleTranslator.synthesize(IdentifierFormat.UUID, real)
+        assertEquals(kept, t.toReal(kept))
+    }
+
+    // ---- the cap ----
+
+    @Test
+    fun aFullTableForgetsTheHandleUsedLongestAgo() = runTest {
         val t = translator(client = IdentifierFormat.UUID)
-        val emitted = deviceOf(t.outgoing(scanResult(real)))
-        assertEquals(real, t.toReal(emitted))
-        t.evict(real)
-        assertEquals(emitted, t.toReal(emitted), "evicted mapping should fall back to identity")
+        val operated = t.toClient("operated")
+        val seenAgain = t.toClient("seen-again")
+        val idle = t.toClient("idle")
+        repeat(HandleTranslator.MAX_ENTRIES - 3) { t.toClient("filler-$it") }
+
+        // The client uses one, and hears another advertise; neither may count as old now.
+        assertEquals("operated", t.toReal(operated))
+        t.toClient("seen-again")
+        repeat(3) { t.toClient("newcomer-$it") }
+
+        assertEquals("operated", t.toReal(operated))
+        assertEquals("seen-again", t.toReal(seenAgain))
+        assertEquals(idle, t.toReal(idle), "the table must still be bounded")
     }
 }

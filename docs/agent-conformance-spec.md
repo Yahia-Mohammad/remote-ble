@@ -388,6 +388,11 @@ platform may be unable to represent as its own local identifier. The optional, a
   (in `scan.result`/`scan.batch`, `conn.state`, `bond.state`) in the client's declared format, and
   MUST reverse-map handles on **incoming** ops back to the real radio device so routing is
   unaffected. The mapping MUST be stable for a given real handle within the client session.
+- A handle issued on a connection MUST keep mapping to its device for the rest of that connection,
+  including after the peripheral drops or is disconnected: the client still holds it and may connect
+  again without another scan. Whether the radio can still reach the device is a separate matter. An
+  agent MAY bound the table (the reference agents keep 4096 entries and discard the one used longest
+  ago).
 - Translation is a per-client concern; the value stays **opaque** to the client (§6). Handles are
   still not comparable across clients — `.handle` semantics are unchanged.
 - An agent MAY offer a **strict mode** in which it passes handles through untranslated even when the
@@ -401,6 +406,8 @@ platform may be unable to represent as its own local identifier. The optional, a
   deterministically from the held real handles when the `hello` configures translation. Without
   this, reconcile-on-reconnect silently fails for translated clients. (After an agent restart
   there are no leases to re-seed from; a translated client must rescan — a documented limitation.)
+  An agent that knows its devices without scanning MAY also recognise any other handle the client
+  kept, by synthesizing the handles of those devices and comparing.
 
 This is a backward-compatible `1.x` addition: peers that don't name the capability are unaffected.
 

@@ -990,8 +990,9 @@ class BleAgentTest {
     @Test
     fun identifierTranslation_synthesizedHandleFromAnEarlierConnectionDoesNotRoute() = runTest {
         // The behaviour the STRING opt-out above exists to avoid, pinned so it cannot change
-        // silently: synthesis is per connection and its reverse map is primed only from leases,
-        // so a handle a translating client scanned in one connection is meaningless in the next.
+        // silently: the reverse map is per connection and primed only from leases, so with a
+        // backend that cannot name its devices (the default [BleBackend.knownHandles]) a handle a
+        // translating client scanned in one connection is meaningless in the next.
         val realHandle = DeviceHandle("FA:KE:0A")
         val backend = FakeBleBackend()
         val synthesized = HandleTranslator.synthesize(IdentifierFormat.UUID, realHandle.value)
@@ -1007,6 +1008,82 @@ class BleAgentTest {
 
         // It reached the radio as the synthetic string, not as the peripheral it names.
         assertEquals(listOf(DeviceHandle(synthesized)), backend.connectCalls)
+    }
+
+    /** Scans until the client has a synthesized UUID handle for [realHandle], then stops scanning. */
+    private suspend fun Harness.learnTranslatedHandle(realHandle: DeviceHandle): DeviceHandle {
+        sendHello(setOf(Capabilities.IDENTIFIER_TRANSLATION), IdentifierFormat.UUID)
+        send(1, Op.ScanStart(scanId = 7))
+        assertIs<OpResult.Ok>(frames.reply(1))
+        val issued = frames.firstScanResult(7).advertisement.device
+        assertNotEquals(realHandle, issued)
+        // Stopped, or the running scan would re-mint the mapping and hide a lost one.
+        send(2, Op.ScanStop(scanId = 7))
+        assertIs<OpResult.Ok>(frames.reply(2))
+        return issued
+    }
+
+    private suspend fun Harness.awaitDisconnected(issued: DeviceHandle) {
+        frames.filterIsInstance<Event>().map { it.event }.filterIsInstance<AgentEvent.ConnectionState>()
+            .first { it.state == BleConnState.DISCONNECTED && it.device == issued }
+    }
+
+    @Test
+    fun identifierTranslation_reconnectsAfterADropWithoutAnotherScan() = runTest {
+        val realHandle = DeviceHandle("FA:KE:0A")
+        val backend = FakeBleBackend(advertisements = listOf(AdvertisementDto(device = realHandle, rssi = -55)))
+        val registry = PeripheralRegistry(backgroundScope)
+        val h = Harness(
+            backgroundScope, backend, registry = registry, clientId = 7,
+            capabilities = setOf(Capabilities.IDENTIFIER_TRANSLATION),
+        )
+        val issued = h.learnTranslatedHandle(realHandle)
+        h.connect(3, issued)
+
+        registry.onUnsolicitedDisconnect(realHandle.value, "7")
+        h.awaitDisconnected(issued)
+        // The agent does its own cleanup after the event the client reacts to; let it finish.
+        runCurrent()
+
+        h.connect(4, issued)
+        assertEquals(listOf(realHandle, realHandle), backend.connectCalls)
+    }
+
+    @Test
+    fun identifierTranslation_reconnectsAfterADisconnectWithoutAnotherScan() = runTest {
+        val realHandle = DeviceHandle("FA:KE:0A")
+        val backend = FakeBleBackend(advertisements = listOf(AdvertisementDto(device = realHandle, rssi = -55)))
+        val h = Harness(
+            backgroundScope, backend,
+            capabilities = setOf(Capabilities.IDENTIFIER_TRANSLATION),
+        )
+        val issued = h.learnTranslatedHandle(realHandle)
+        h.connect(3, issued)
+
+        h.send(4, Op.Disconnect(issued))
+        assertIs<OpResult.Ok>(h.frames.reply(4))
+
+        h.connect(5, issued)
+        assertEquals(listOf(realHandle, realHandle), backend.connectCalls)
+    }
+
+    @Test
+    fun identifierTranslation_keptHandleRoutesWhenTheBackendNamesTheDevice() = runTest {
+        // The complement of the case above: same fresh connection, no scan and no lease, but the
+        // backend can say which devices it has.
+        val realHandle = DeviceHandle("FA:KE:0A")
+        val radio = FakeBleBackend()
+        val backend = object : BleBackend by radio {
+            override fun knownHandles() = listOf(DeviceHandle("FA:KE:0B"), realHandle)
+        }
+        val fresh = Harness(
+            backgroundScope, backend,
+            capabilities = setOf(Capabilities.IDENTIFIER_TRANSLATION),
+        )
+        fresh.sendHello(setOf(Capabilities.IDENTIFIER_TRANSLATION), IdentifierFormat.UUID)
+
+        fresh.connect(1, DeviceHandle(HandleTranslator.synthesize(IdentifierFormat.UUID, realHandle.value)))
+        assertEquals(listOf(realHandle), radio.connectCalls)
     }
 
     @Test

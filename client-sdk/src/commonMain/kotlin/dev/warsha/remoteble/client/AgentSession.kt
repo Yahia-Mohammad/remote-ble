@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -291,8 +292,8 @@ class DefaultAgentSession(
      * hands over its own opaque ones. That matters most for a client whose **processes are
      * short-lived**. A synthesized handle is routed back through a per-connection reverse map that
      * a fresh connection primes only from the leases that client still holds, so a handle learned
-     * by scanning in one process is unroutable in the next — while an untranslated agent handle
-     * addresses the same peripheral from any process, and matches what the agent's own dashboard
+     * by scanning in one process is unroutable in the next, unless the agent's backend can name its
+     * devices without a scan (a simulated one can) — while an untranslated agent handle addresses the same peripheral from any process, and matches what the agent's own dashboard
      * and logs show.
      */
     private val identifierFormat: IdentifierFormat? = null,
@@ -317,6 +318,9 @@ class DefaultAgentSession(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     private val _capabilities = MutableStateFlow<Set<String>?>(null)
+    // Completes once this connection's hello has been sent (or has failed to). Replaced whenever the
+    // link leaves CONNECTED; see [awaitHello].
+    private val helloGate = MutableStateFlow(CompletableDeferred<Unit>())
     private val _readiness = MutableStateFlow(SessionReadiness.DISCONNECTED)
     private val _reconciliationReport = MutableStateFlow<ReconciliationReport?>(null)
 
@@ -337,6 +341,8 @@ class DefaultAgentSession(
     override val reconciliationReport: StateFlow<ReconciliationReport?> = _reconciliationReport.asStateFlow()
 
     init {
+        // Nothing sends a hello once the session is over, so nothing may go on waiting for one.
+        sessionJob.invokeOnCompletion { helloGate.value.complete(Unit) }
         // Decode incoming frames: complete matching requests, fan out events, record
         // the negotiated capability set from the agent's handshake reply.
         sessionScope.launch {
@@ -377,13 +383,21 @@ class DefaultAgentSession(
         sessionScope.launch {
             var everConnected = false
             transport.state.collect { state ->
+                if (state != TransportState.CONNECTED) {
+                    helloGate.getAndUpdate { CompletableDeferred() }.complete(Unit)
+                }
                 when (state) {
                     TransportState.CONNECTED -> {
                         _capabilities.value = null
                         _readiness.value = SessionReadiness.NEGOTIATING
                         val replay = everConnected
+                        val gate = helloGate.value
                         sessionScope.launch {
-                            sendHello()
+                            try {
+                                sendHello()
+                            } finally {
+                                gate.complete(Unit)
+                            }
                             if (replay) {
                                 _readiness.value = SessionReadiness.RECONCILING
                                 val report = reconcileOnReconnect()
@@ -458,8 +472,9 @@ class DefaultAgentSession(
 
     /**
      * The shared send-and-register step behind both [attemptRequest] and [dispatch]: assigns a
-     * [cid], registers a pending slot, and puts [op]'s `Command` on the wire — **synchronously**,
-     * so successive calls from one coroutine send in call order. Returns the [cid] and the
+     * [cid], registers a pending slot, and puts [op]'s `Command` on the wire, after this
+     * connection's hello — **synchronously**, so successive calls from one coroutine send in call
+     * order. Returns the [cid] and the
      * [CompletableDeferred] the reply will land in, already pre-completed with a `TRANSPORT_LOST`
      * `Err` when the link is down or the send throws (so callers await it uniformly). Rethrows on
      * cancellation. The caller owns the await, the per-attempt timeout, `removePending`, and
@@ -482,6 +497,7 @@ class DefaultAgentSession(
             Logger.debug(LogTags.SESSION) { "sendCommand failed: transport not connected cid=$cid" }
             return cid to deferred
         }
+        awaitHello()
         pendingLock.withLock { pending[cid] = deferred }
         try {
             transport.send(codec.encode(Command(cid, op)))
@@ -494,6 +510,23 @@ class DefaultAgentSession(
             deferred.complete(OpResult.Err(AgentError(ErrorKind.TRANSPORT_LOST, message = e.message)))
         }
         return cid to deferred
+    }
+
+    /**
+     * Holds a command back until this connection's hello has gone out. The agent serves a command that
+     * overtakes the hello at the v1 baseline, with untranslated handles, so an app connecting to a
+     * handle it kept, the moment the link is up, would get `UNKNOWN_DEVICE`.
+     *
+     * Returns at once when the link is down (the send then fails), and does not wait for the
+     * `ServerHello`: the order of the two frames is all that matters. Loops because the gate also
+     * completes when it is replaced, which can happen just after the link came up.
+     */
+    private suspend fun awaitHello() {
+        while (transport.state.value == TransportState.CONNECTED) {
+            val gate = helloGate.value
+            gate.await()
+            if (gate === helloGate.value) return
+        }
     }
 
     /** Awaits [deferred] within [timeout], cleans up its pending slot, and records it for replay. */

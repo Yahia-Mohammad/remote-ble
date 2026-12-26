@@ -12,12 +12,15 @@
 use crate::protocol::events::{AdvertisementDto, AgentEvent};
 use crate::protocol::op::{DeviceHandle, IdentifierFormat, Op};
 use parking_lot::Mutex;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Reverse-map cap; the eldest client handle is evicted past this so a client scanning a crowded
-/// area can't grow the map without bound. Connected peripherals are re-inserted on rediscovery.
+/// Reverse-map cap; the client handle used longest ago is evicted past this, so a client scanning a
+/// crowded area can't grow the map without bound or push out a device it recently operated on. This
+/// is the only way an entry leaves: one is kept when its peripheral disconnects, because the client
+/// still holds the handle and connects again with it without scanning first. Synthesis is
+/// deterministic, so a kept entry cannot misroute.
 const MAX_ENTRIES: usize = 4096;
 
 /// The [`IdentifierFormat`] this agent's platform (btleplug host) mints handles in.
@@ -44,8 +47,28 @@ pub fn needs_rewrite(client: IdentifierFormat, agent: IdentifierFormat) -> bool 
 struct Inner {
     /// `Some(format)` once a handshake configured active translation; `None` = identity.
     synth: Option<IdentifierFormat>,
-    reverse: HashMap<String, String>,
-    order: VecDeque<String>,
+    /// Client-facing handle → the real one, and the [`Self::clock`] tick it was last used at.
+    reverse: HashMap<String, (String, u64)>,
+    /// The same handles by that tick, least recently used first.
+    by_use: BTreeMap<u64, String>,
+    clock: u64,
+}
+
+impl Inner {
+    /// Records `client` → `real` as the most recently used entry, evicting past the cap.
+    fn remember(&mut self, client: &str, real: &str) {
+        self.clock += 1;
+        let entry = (real.to_string(), self.clock);
+        if let Some((_, last_used)) = self.reverse.insert(client.to_string(), entry) {
+            self.by_use.remove(&last_used);
+        }
+        self.by_use.insert(self.clock, client.to_string());
+        if self.by_use.len() > MAX_ENTRIES
+            && let Some((_, oldest)) = self.by_use.pop_first()
+        {
+            self.reverse.remove(&oldest);
+        }
+    }
 }
 
 pub struct HandleTranslator {
@@ -62,7 +85,8 @@ impl HandleTranslator {
             inner: Mutex::new(Inner {
                 synth: None,
                 reverse: HashMap::new(),
-                order: VecDeque::new(),
+                by_use: BTreeMap::new(),
+                clock: 0,
             }),
         }
     }
@@ -98,15 +122,7 @@ impl HandleTranslator {
         };
         let client = synthesize(fmt, real);
         if client != real {
-            if !inner.reverse.contains_key(&client) {
-                inner.order.push_back(client.clone());
-                if inner.order.len() > MAX_ENTRIES
-                    && let Some(old) = inner.order.pop_front()
-                {
-                    inner.reverse.remove(&old);
-                }
-            }
-            inner.reverse.insert(client.clone(), real.to_string());
+            inner.remember(&client, real);
         }
         client
     }
@@ -124,27 +140,12 @@ impl HandleTranslator {
 
     /// Client-facing handle → the real radio handle (identity when unmapped/untranslated).
     pub fn to_real(&self, client: &str) -> String {
-        self.inner
-            .lock()
-            .reverse
-            .get(client)
-            .cloned()
-            .unwrap_or_else(|| client.to_string())
-    }
-
-    /// Drop the reverse entries for a real handle once its peripheral is fully released.
-    pub fn evict(&self, real: &str) {
         let mut inner = self.inner.lock();
-        let stale: Vec<String> = inner
-            .reverse
-            .iter()
-            .filter(|(_, v)| v.as_str() == real)
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in stale {
-            inner.reverse.remove(&k);
-            inner.order.retain(|x| x != &k);
-        }
+        let Some((real, _)) = inner.reverse.get(client).cloned() else {
+            return client.to_string();
+        };
+        inner.remember(client, &real);
+        real
     }
 
     /// Reverse-translate the client-facing handle in an incoming op back to the real radio handle.
@@ -539,17 +540,30 @@ mod tests {
     }
 
     #[test]
-    fn evict_drops_reverse_mapping() {
+    fn a_full_table_forgets_the_handle_used_longest_ago() {
         let t = configured(
             Some(IdentifierFormat::Uuid),
             IdentifierFormat::BluezJson,
             true,
             false,
         );
-        let emitted = emitted_device(&t.to_client_event(scan_result(REAL)));
-        assert_eq!(t.to_real(&emitted), REAL);
-        t.evict(REAL);
-        assert_eq!(t.to_real(&emitted), emitted);
+        let operated = t.to_client("operated");
+        let seen_again = t.to_client("seen-again");
+        let idle = t.to_client("idle");
+        for i in 0..MAX_ENTRIES - 3 {
+            t.to_client(&format!("filler-{i}"));
+        }
+
+        // The client uses one, and hears another advertise; neither may count as old now.
+        assert_eq!(t.to_real(&operated), "operated");
+        t.to_client("seen-again");
+        for i in 0..3 {
+            t.to_client(&format!("newcomer-{i}"));
+        }
+
+        assert_eq!(t.to_real(&operated), "operated");
+        assert_eq!(t.to_real(&seen_again), "seen-again");
+        assert_eq!(t.to_real(&idle), idle, "the table must still be bounded");
     }
 
     #[test]

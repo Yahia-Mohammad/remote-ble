@@ -57,6 +57,9 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO as ClientCIO
+import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -452,8 +455,8 @@ class WebSocketEndToEndTest {
     fun aBrowserOriginCannotOpenTheAgentEvenWithoutAToken() = runBlocking {
         // A browser lets any page open a WebSocket to a loopback agent and always says where the
         // page came from. On an agent without a token nothing else would stop that page driving
-        // the radio, so the Origin alone refuses the upgrade. The SDK's own client sends none,
-        // which every other test here relies on.
+        // the radio, so the Origin alone refuses the upgrade. No engine the SDK uses adds one of
+        // its own: OkHttp and CIO here, Darwin in DarwinClientSendsNoOriginTest.
         val server = AgentWebSocketServer(port = 0, backend = FakeAgentBackend()).also { it.startAndAwaitReady() }
         val port = server.resolvedPort
         try {
@@ -466,8 +469,10 @@ class WebSocketEndToEndTest {
                 HttpStatusCode.Forbidden,
                 httpClient.get("http://localhost:$port/agent") { header(HttpHeaders.Origin, "null") }.status,
             )
-            val native = httpClient.webSocketSession(urlString = "ws://localhost:$port/agent")
-            native.close()
+            httpClient.webSocketSession(urlString = "ws://localhost:$port/agent").close()
+            HttpClient(ClientCIO) { install(ClientWebSockets) }.use { cio ->
+                cio.webSocketSession(urlString = "ws://localhost:$port/agent").close()
+            }
         } finally {
             server.stop()
         }

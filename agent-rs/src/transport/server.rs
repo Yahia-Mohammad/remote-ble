@@ -2093,7 +2093,6 @@ impl AgentServer {
                     return OpResult::err(e);
                 }
                 registry.release_lease(&device.value, client_id);
-                translator.evict(&device.value);
                 OpResult::from_unit(backend.disconnect(&device).await)
             }
             Op::Discover { device } => {
@@ -5837,6 +5836,40 @@ mod tests {
                 .authorize_connected("dev", "owner", Default::default())
                 .is_err()
         );
+    }
+
+    /// A client that disconnects still holds the translated handle it was issued, and connects
+    /// again with it without scanning first. The agent has to still know which device it names.
+    #[tokio::test]
+    async fn a_translated_handle_still_routes_after_an_explicit_disconnect() {
+        let backend: Arc<dyn BleBackend> = Arc::new(FakeBackend::default());
+        let registry = PeripheralRegistry::new(LeaseConfig::default());
+        registry
+            .acquire_lease("dev", "owner", Default::default())
+            .unwrap();
+        registry.on_connected("dev", "owner");
+
+        let translator = Arc::new(HandleTranslator::new(
+            crate::protocol::op::IdentifierFormat::BluezJson,
+            Arc::new(AtomicBool::new(false)),
+        ));
+        translator.configure(Some(crate::protocol::op::IdentifierFormat::Uuid), true);
+        let issued = translator.to_client("dev");
+        assert_ne!(issued, "dev");
+
+        let mut ctx = context("owner", &backend, &registry, 1);
+        ctx.translator = &translator;
+        let result = AgentServer::execute_op(
+            Op::Disconnect {
+                device: DeviceHandle {
+                    value: "dev".into(),
+                },
+            },
+            ctx,
+        )
+        .await;
+        assert!(matches!(result, OpResult::Ok { .. }));
+        assert_eq!(translator.to_real(&issued), "dev");
     }
 
     #[tokio::test]

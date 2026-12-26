@@ -138,9 +138,22 @@ class SimulatedAgentIdentifierTest {
     }
 
     @Test
-    fun aHandleKeptFromAnEarlierSessionConnectsWithoutAScan() = runBlocking {
-        // A relaunched app that saved the handle: new client, new socket, no lease to resume.
-        val backend = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
+    fun aHandleKeptFromAnEarlierSessionConnectsWithoutAScan() =
+        connectsWithAHandleKeptFromAnEarlierSession(SimulatedBleBackend(SimulationProfile.decode(PROFILE)))
+
+    @Test
+    fun aHandleKeptFromAnEarlierSessionConnectsWhenTheBackendCannotNameIt() {
+        // As a real radio: only the agent remembers what the earlier session scanned.
+        val simulated = SimulatedBleBackend(SimulationProfile.decode(PROFILE))
+        connectsWithAHandleKeptFromAnEarlierSession(
+            object : BleBackend by simulated {
+                override fun knownHandles() = emptyList<DeviceHandle>()
+            },
+        )
+    }
+
+    /** A relaunched app that saved the handle: new client, new socket, no lease to resume. */
+    private fun connectsWithAHandleKeptFromAnEarlierSession(backend: BleBackend) = runBlocking {
         val server = AgentWebSocketServer(port = 0, backend = BleAgentBackend(backend))
             .also { it.startAndAwaitReady() }
         suspend fun openSession() = DefaultAgentSession(

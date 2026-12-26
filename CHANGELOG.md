@@ -22,9 +22,11 @@ protocol version: **1**.
 
 - **`BleBackend.knownHandles()`.** A backend with a fixed or remembered set of devices can name
   their handles, and the agent then recognises a translated handle that a client kept from an
-  earlier connection, so a relaunched app connects to a saved handle without scanning first.
-  It defaults to none, which leaves existing backends as they were. The simulated backend
-  implements it.
+  earlier connection, even one before the agent restarted. It defaults to none, which leaves
+  existing backends as they were. The simulated backend implements it.
+- **A saved handle works on a new connection.** Both agents remember the last 4096 devices they
+  scanned for translating clients, so a relaunched or reconnected app connects to a device it saw
+  earlier without scanning again. An agent restart clears the memory.
 
 ### Security
 

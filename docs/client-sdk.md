@@ -715,14 +715,12 @@ e2e.
 `.identifier`, so a consumer that never constructs a Kable `Identifier` — a CLI, a test harness,
 anything treating a handle as an opaque routing token — gains nothing from it and inherits a sharp
 edge. Synthesis is deterministic, but the reverse map that routes a synthesized handle back to the
-radio is **per connection**, primed on handshake only from the leases that client still holds. A
-handle learned by scanning in one connection is therefore unroutable in the next one, which is the
-normal case for a client whose processes are short-lived: scan in one process, connect in the next,
-and the op reaches the radio as the synthetic string instead of the peripheral it names. (Within one
-connection a handle keeps routing after a disconnect. Across connections it routes only if the
-agent's backend can name its devices without a scan, as the simulated one does; see
-`BleBackend.knownHandles`.) The session's own automatic reconnect opens a new connection too: a
-device the client did not hold when the socket dropped has to be scanned for again.
+radio lives in the agent's memory. A handle keeps routing after a disconnect, and on a later
+connection too, because the agent remembers the last 4096 devices it scanned for translating
+clients. An **agent restart** clears that memory. A handle saved before it then reaches the radio as
+the synthetic string instead of the peripheral it names, until a client scans that device again
+(unless the agent's backend can name its devices without a scan, as the simulated one does; see
+`BleBackend.knownHandles`). Agents up to 0.16.1 remember nothing between connections.
 
 ```kotlin
 val session = DefaultAgentSession(

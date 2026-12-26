@@ -175,12 +175,13 @@ that Rust lacks.
 | Reverse-map cap (4096, LRU) | ✅ | ✅ |
 | `prime(warmLeases)` on handshake | ✅ | ✅ |
 | Entry kept when the peripheral disconnects | ✅ | ✅ (but on macOS `btleplug` forgets the device itself unless a scan is running, so `connect` can still answer `UNKNOWN_DEVICE`) |
-| Kept handle recognised on a new connection (`BleBackend.knownHandles`) | ✅ (backends that implement it) | ❌ |
+| Kept handle recognised on a new connection (`ScannedDevices`: 4096, LRU, scan results only) | ✅ | ✅ |
+| Kept handle recognised after an agent restart (`BleBackend.knownHandles`) | ✅ (backends that implement it) | ❌ |
 | Forward-translate outgoing events | ✅ | ✅ |
 | Platform identifier format map | ✅ (identical) | ✅ (identical) |
 
 **Parity:** Match, except that `agent-rs` has no `knownHandles`: neither its radio backend nor the
-Kotlin agent's can name devices without a scan. The algorithms are byte-faithful (verified by cross-language
+Kotlin agent's could name devices without a scan. The algorithms are byte-faithful (verified by cross-language
 interop tests in `protocol/interop_tests.rs`).
 
 ---

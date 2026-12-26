@@ -170,9 +170,12 @@ A gap found in review, fixed in both agents plus the client — **no wire change
   the 4096-entry cap already bounds, and a kept entry cannot misroute because synthesis is
   deterministic.
 - **A new connection** still starts with an empty map. The handles of its warm leases are primed as
-  above, and any other handle it kept is looked up among those the backend can name
-  (`BleBackend.knownHandles`, Kotlin agent only). The radio backends name none, so against them the
-  limitation above stands after a relaunch as it does after an agent restart: the client must rescan.
+  above. Any other handle it kept is looked up among the devices earlier connections scanned
+  (`ScannedDevices`, shared by all of an agent's connections) and those the backend can name
+  (`BleBackend.knownHandles`, Kotlin agent only). The first is empty after an agent restart and the
+  radio backends name none, so against them the limitation above still stands then.
+- **Why real handles, and only scanned ones.** One entry serves clients of every format, and a
+  client cannot push devices out of the memory by sending handles it made up.
 
 ## Upstream panic on unparseable handles — no client-side pre-screen (added 2026-07-28)
 

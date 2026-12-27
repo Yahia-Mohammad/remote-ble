@@ -18,6 +18,29 @@ protocol version: **1**.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-27
+
+> A security release, and a minor one because it can break a client. **Both agents now refuse, with
+> `403 Forbidden`, any WebSocket upgrade that carries an `Origin` header, with or without a valid
+> token.**
+>
+> - **Not affected:** apps that connect through the client SDK; the HTTP clients it provides send no
+>   `Origin`.
+> - **Affected:** anything that runs in a browser engine (web pages, WebViews, Electron), and a client
+>   of your own on a WebSocket library that adds `Origin` by default, as React Native and Starscream
+>   do.
+> - **What to do:** make that client connect without an `Origin` header before you update the agent.
+>   One that cannot leave it out, such as a web page, can no longer connect directly: no agent option
+>   allows an `Origin`.
+>
+> Phone agents also refuse a client or operator token shorter than 16 characters, so a phone set up
+> with a short one needs a new token and its clients have to pair again.
+>
+> Reconnecting is fixed: a client with translated handles, such as an Apple app on an Android, Linux
+> or simulated agent, can connect again to a device it scanned earlier without another scan, on the
+> same connection or a new one, until the agent restarts. The wire protocol (version **1**) is
+> unchanged.
+
 ### Added
 
 - **`BleBackend.knownHandles()`.** A backend with a fixed or remembered set of devices can name
@@ -1141,6 +1164,7 @@ protocol version: **1**.
 - A normative, language-agnostic conformance spec
   ([docs/agent-conformance-spec.md](docs/agent-conformance-spec.md)).
 
+[0.17.0]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.17.0
 [0.16.1]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.16.1
 [0.16.0]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.16.0
 [0.15.1]: https://github.com/Yahia-Mohammad/remote-ble/releases/tag/v0.15.1

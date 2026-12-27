@@ -12,8 +12,10 @@ use Kable.
 For quickstart/build commands see [`../README.md`](../README.md).
 
 Release scope is tracked separately from this implementation reference. The current release is
-**0.16.1**, a patch release of `agent-core` and demo-app fixes with nothing for client SDK users to
-migrate (see the [changelog](../CHANGELOG.md)). 0.16.0 published the agent's radio-independent half
+**0.17.0**, a security release in which both agents refuse any WebSocket upgrade that carries an
+`Origin` header: clients built on the client SDK have nothing to migrate, and a client on a library
+that adds `Origin` by default has to connect without it (see the [changelog](../CHANGELOG.md)).
+0.16.1 was a patch release of `agent-core` and demo-app fixes. 0.16.0 published the agent's radio-independent half
 as `agent-core` (see [Embedding the agent](agent.md#embedding-the-agent--agent-core)). 0.15.1 was a patch release of agent fixes
 that shipped as a GitHub Release only; [`migrate-to-0.15.0.md`](migrate-to-0.15.0.md) covers what
 0.15 adds;

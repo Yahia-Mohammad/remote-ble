@@ -113,7 +113,7 @@ The client SDK is published to **Maven Central** as `dev.warsha.remoteble:client
 ```kotlin
 // build.gradle.kts — commonMain for a KMP app, or a JVM/Android source set
 dependencies {
-    implementation("dev.warsha.remoteble:client-sdk:0.16.1")
+    implementation("dev.warsha.remoteble:client-sdk:0.17.0")
 }
 ```
 
@@ -432,7 +432,7 @@ The full op-set live runner is `:e2e-runner:jvmRun` (needs a phone peripheral).
 ## Status
 
 0.10.0 shipped on 2026-08-04, 0.11.0 on 2026-08-10, 0.12.0 on 2026-08-18 and 0.13.0 on 2026-09-29,
-each with a tag, GitHub Release, GHCR image and Maven Central. **0.16.1 is the current line.** App logic written purely against Kable's `Peripheral`/`Scanner` API runs
+each with a tag, GitHub Release, GHCR image and Maven Central. **0.17.0 is the current line.** App logic written purely against Kable's `Peripheral`/`Scanner` API runs
 unchanged against a `RemotePeripheral` talking to an agent over WebSocket — connect, discover,
 read, write, observe (notify), scan, and reconnect. (The radio-less simulated agent proves the
 complete socket path in automated tests; capabilities are listed under [Features](#features) above.)
@@ -442,6 +442,13 @@ TLS reverse proxy, and a Linux container host. Per-case results, including the d
 found, are in [`docs/`](docs/). One boundary is worth stating plainly rather than leaving to the
 detail: the container was validated on **one amd64 Linux host**, so arm64, AppArmor,
 SELinux-enforcing and rootless Podman are *not* covered, and the image is labelled accordingly.
+
+0.17.0 is a security release with one change to act on: both agents now refuse, with `403`, any
+WebSocket upgrade that carries an `Origin` header, so a web page can no longer drive an agent.
+Clients built on the client SDK send none and are unaffected; a client on a library that adds
+`Origin` by default (React Native and Starscream do) has to connect without it. A client with
+translated handles can also connect again to a device it already knows without scanning first. See
+the [changelog](CHANGELOG.md).
 
 0.16.1 lets an embedded `agent-core` server on Kotlin/Native listen again on its port as soon as
 it stops (it was refused for about 30 s after serving a client), and the demo apps now report a

@@ -25,6 +25,7 @@ import dev.warsha.remoteble.agent.FakeAgent
 import dev.warsha.remoteble.agent.FakeAgentBackend
 import java.io.IOException
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -124,8 +125,11 @@ class WebSocketEndToEndTest {
      * to connect, or one that starts retrying before its agent comes up. Everywhere else, construct
      * the server with `port = 0` and read [AgentWebSocketServer.resolvedPort]: probing here and
      * binding a moment later is a race the OS can lose for you.
+     *
+     * Probed on loopback, where these tests connect: a wildcard probe can be given a port that
+     * another program is already listening on at `127.0.0.1`. See [loopbackPeerSocket].
      */
-    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+    private fun freePort(): Int = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
 
     /**
      * A non-loopback IPv4 address of this host, or null when it has none.
@@ -631,12 +635,25 @@ class WebSocketEndToEndTest {
         Unit
     }
 
+    /** `/api/state` with the operator credential, asked by a peer on `127.0.0.1`. */
+    private fun dashboardStatusFromLoopback(lanHost: String, port: Int): Int =
+        loopbackPeerSocket(lanHost, port).use { socket ->
+            socket.soTimeout = 5_000
+            socket.outputStream.write(
+                ("GET /api/state HTTP/1.1\r\nHost: $lanHost:$port\r\n" +
+                    "Authorization: Bearer operator-secret\r\nConnection: close\r\n\r\n").toByteArray(),
+            )
+            socket.outputStream.flush()
+            socket.inputStream.bufferedReader().readLine().split(' ')[1].toInt()
+        }
+
     @Test
     fun theDashboardIsLoopbackOnlyUnlessRemoteAccessIsOptedInto() = runBlocking {
         // The dashboard is the high-privilege plane — every client address, every lease, the activity
         // log — and it travels over unencrypted HTTP, so by default it answers only this machine.
         // Binding a non-loopback host is what makes the test meaningful: connecting to 127.0.0.1 would
-        // be a loopback request whatever the policy, so it could never fail.
+        // be a loopback request whatever the policy, so it could never fail. The loopback leg dials the
+        // same address, from 127.0.0.1: see loopbackPeerSocket.
         // A host with no non-loopback interface at all (a container run with no network) cannot
         // exercise the off-device leg in either direction, so there is nothing here to assert.
         // Skipped rather than failed, and rather than weakened: a "pass" on such a host would say
@@ -669,7 +686,7 @@ class WebSocketEndToEndTest {
                 authorized(lanHost),
                 "a non-loopback request must not reach the dashboard by default",
             )
-            assertEquals(HttpStatusCode.OK, authorized("127.0.0.1"), "loopback must still work")
+            assertEquals(200, dashboardStatusFromLoopback(lanHost, port), "loopback must still work")
         } finally {
             server.stop()
         }

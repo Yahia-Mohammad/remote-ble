@@ -2,6 +2,8 @@ package dev.warsha.remoteble.client
 
 import dev.warsha.remoteble.agent.AgentWebSocketServer
 import io.ktor.server.engine.EmbeddedServer
+import java.net.InetAddress
+import java.net.Socket
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
@@ -25,6 +27,9 @@ import kotlinx.coroutines.withTimeout
  * that window anything on the host can take the port — including this JVM's own outbound sockets,
  * which the OS draws from the same ephemeral range — and the bind then fails with
  * `AgentBindException`, failing the whole build for a reason that has nothing to do with the test.
+ *
+ * **A server bound to `0.0.0.0` on port 0 must not be dialled at `127.0.0.1`.** See
+ * [loopbackPeerSocket].
  */
 internal fun AgentWebSocketServer.startAndAwaitReady(
     timeout: Duration = 5.seconds,
@@ -42,3 +47,15 @@ internal fun EmbeddedServer<*, *>.startAndResolvePort(timeout: Duration = 5.seco
     start(wait = false)
     return runBlocking { withTimeout(timeout) { engine.resolvedConnectors() } }.first().port
 }
+
+/**
+ * Connects to a wildcard-bound server at [lanHost], one of this machine's own addresses, as a
+ * loopback peer: the server sees the connection come from `127.0.0.1`.
+ *
+ * Dialling `127.0.0.1` would be the obvious way, and is a race. Asked for port 0 on `0.0.0.0`,
+ * macOS can pick a port that another program is already listening on at `127.0.0.1`. The more
+ * specific listener gets the loopback connections, so the request reaches that program instead of
+ * the agent.
+ */
+internal fun loopbackPeerSocket(lanHost: String, port: Int): Socket =
+    Socket(InetAddress.getByName(lanHost), port, InetAddress.getByName("127.0.0.1"), 0)

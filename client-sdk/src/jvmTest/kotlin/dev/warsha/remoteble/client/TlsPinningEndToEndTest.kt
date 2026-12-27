@@ -22,8 +22,8 @@ import dev.warsha.remoteble.protocol.ErrorKind
 import dev.warsha.remoteble.protocol.Op
 import dev.warsha.remoteble.protocol.OpResult
 import java.net.Inet4Address
-import java.net.InetAddress
 import java.net.NetworkInterface
+import java.net.Socket
 import java.nio.file.Files
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -311,8 +311,8 @@ class TlsPinningEndToEndTest {
         val server = tlsServer(host = "0.0.0.0", monitor = AgentMonitor(), operatorToken = "operator-secret")
         val basic = "Basic " + Base64.getEncoder().encodeToString("operator:operator-secret".toByteArray())
 
-        val fromLoopback = httpsStatus("127.0.0.1", server.resolvedPort, "/api/state", basic)
-        val fromLan = httpsStatus(lan!!, server.resolvedPort, "/api/state", basic)
+        val fromLoopback = httpsStatus(lan!!, server.resolvedPort, "/api/state", basic, loopbackPeerSocket(lan, server.resolvedPort))
+        val fromLan = httpsStatus(lan, server.resolvedPort, "/api/state", basic)
 
         // Both arrive at CIO from loopback through the relay. Only the registry tells them apart,
         // and without it the LAN request would see the dashboard.
@@ -390,8 +390,14 @@ class TlsPinningEndToEndTest {
             socket.inputStream.bufferedReader().readText().substringAfter("\r\n\r\n")
         }
 
-    private fun httpsStatus(host: String, port: Int, path: String, authorization: String): Int =
-        rawTlsSocket(host, port).use { socket ->
+    private fun httpsStatus(
+        host: String,
+        port: Int,
+        path: String,
+        authorization: String,
+        connection: Socket = Socket(host, port),
+    ): Int =
+        rawTlsSocket(host, port, connection).use { socket ->
             socket.outputStream.write(
                 "GET $path HTTP/1.1\r\nHost: $host:$port\r\nAuthorization: $authorization\r\nConnection: close\r\n\r\n".toByteArray(),
             )
@@ -407,14 +413,14 @@ class TlsPinningEndToEndTest {
     private fun websocketKey(): String = Base64.getEncoder().encodeToString(ByteArray(16).also(SecureRandom()::nextBytes))
 
     /** A TLS socket that accepts any certificate: these tests probe the agent, not the pinning. */
-    private fun rawTlsSocket(host: String, port: Int): SSLSocket {
+    private fun rawTlsSocket(host: String, port: Int, connection: Socket = Socket(host, port)): SSLSocket {
         val trustAll = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
             override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustAll), null) }
-        return (context.socketFactory.createSocket(InetAddress.getByName(host), port) as SSLSocket)
+        return (context.socketFactory.createSocket(connection, host, port, true) as SSLSocket)
             .apply { soTimeout = 5_000; startHandshake() }
     }
 

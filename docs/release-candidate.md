@@ -1,7 +1,8 @@
 # Release-candidate inventory and release evidence
 
-The **currently released line is 0.16.1** (2026-12-18), a patch release of 0.16.0 (2026-12-15), the
-first release to publish `agent-core`. 0.15.1's tag and GitHub Release were published but its
+The **currently released line is 0.17.0** (2026-12-27), a security release in which both agents
+refuse a WebSocket upgrade that carries an `Origin` header. It follows 0.16.1 (2026-12-18), a patch
+release of 0.16.0 (2026-12-15), the first release to publish `agent-core`. 0.15.1's tag and GitHub Release were published but its
 manual Maven Central publish was not run, so Central went from 0.15.0 straight to 0.16.0. `v0.14.0`
 and `v0.14.1` were tagged, and their GitHub
 Releases and GHCR images published, but each was withdrawn before Maven Central when a final review
@@ -11,7 +12,7 @@ checked by [`check-release-version.sh`](../scripts/check-release-version.sh) —
 the intended tag before any release workflow dispatch:
 
 ```sh
-bash scripts/check-release-version.sh v0.16.1
+bash scripts/check-release-version.sh v0.17.0
 ```
 
 Substitute the tag being cut. The published evidence for each release is recorded under

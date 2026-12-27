@@ -18,6 +18,71 @@ bash scripts/check-release-version.sh v0.17.0
 Substitute the tag being cut. The published evidence for each release is recorded under
 [Release evidence](#release-evidence--published-2026-08-04) below, 0.11.0's alongside 0.10.0's.
 
+## Release evidence — published 2026-12-27 (0.17.0)
+
+Tag `v0.17.0` is annotated object `958a557`, on commit `de0f6d4` (the merge of #99), cut after all
+five workflows passed on that commit. Every hash below is the published artifact's own, read back
+from the release and the registry rather than from a local build.
+
+0.17.0 covers the security fixes (#91) and the reconnect fixes (#97, #98). It is a minor release
+because both agents now refuse a WebSocket upgrade that carries an `Origin` header, and phone agents
+refuse a token shorter than 16 characters. **None of the three has been tried on real Bluetooth
+hardware**; the evidence for them is automated tests only.
+
+### GitHub Release assets
+
+GitHub's server-side digest for each asset matches its published `.sha256` sidecar
+(`agent-artifacts.yml` run `52137920546`).
+
+| Asset | SHA-256 |
+|---|---|
+| `remoteble-agent-0.17.0-all.jar` | `94cd113b2e184273044d5b1f1fe54d817f1258dd77e6e6fcc4ab7cd5cf2c5611` |
+| `remoteble-agent-rs-linux-x86_64` | `e074cee5a22aea4a18a52c27d57b09abfa039cd0cf53839c8f2663eca1014e2b` |
+| `remoteble-agent-rs-linux-aarch64` | `7ce04041670f1ad4badb90ee3c33061783909adcb2928408b4586bd9888e0e83` |
+| `remoteble-agent-rs-windows-x86_64.exe` | `6dc863a28888c963a6ff1c6afe447428d14605cc69121b94fafb7a26371808d1` |
+| `remoteble-agent-rs-macos-universal.app.zip` | `6e07953dd1405e2791cfeab8f81f3e80c5423c1cb222e610f321a26f7da79bce` |
+
+### Rust OCI image
+
+`ghcr.io/yahia-mohammad/remoteble-agent-rs`, tags `0.17.0`, `0.17`, `0`, `latest` and `sha-de0f6d4`;
+all five resolve to the same index (`agent-container.yml` run `52137920560`).
+
+| | Digest |
+|---|---|
+| **Manifest list (OCI index)** | `sha256:35f8f6bc274d905793856164b74fd1853e973b6b74c26265627c0ca93807686f` |
+| `linux/amd64` | `sha256:9a7c30aa9474a5d38b9ea0c12812b7560a341c967c936ce118264a699f274279` |
+| `linux/arm64` | `sha256:28f61166585880ea2732d27acd4c94d69eaf938c8338bcb50e7f332a24322571` (plus the two Buildx attestation manifests) |
+
+### Maven Central
+
+Published by [`release.yml`](../.github/workflows/release.yml) (run `52138349546`, dispatched with
+the maintainer's approval; it finished at 16:37:20 UTC, deployment
+`af310858-d9d2-4e5b-bab7-4e285d147585`), preceded by
+[`release-preflight.yml`](../.github/workflows/release-preflight.yml) (run `52137923434`): all 24
+coordinates built, **136 detached signatures** with every POM signed, and the Portal credential
+check returning HTTP 200 with `{"published":false}`. The `protocol`, `log`, `client-sdk` and
+`agent-core` POMs report `Last-Modified: 16:40:10 GMT`; a poll of `repo1.maven.org` saw all 24 POMs
+at 16:45:02 UTC.
+
+### Post-publish consumer resolution — 0.17.0
+
+Run 2026-12-27 against the **released** coordinates, all three pass:
+
+| Fixture | Task | Result |
+|---|---|---|
+| `consumer-tests/jvm` | `clean check` | ✅ |
+| `consumer-tests/android` | `clean checkDebugAarMetadata compileDebugKotlin` | ✅ |
+| `consumer-tests/kmp` | `clean compileKotlinIosArm64`, `…SimulatorArm64`, `…MacosArm64` | ✅ |
+
+`mavenLocal()` was neutralized with `-Dmaven.repo.local` on an empty directory per fixture plus
+`--refresh-dependencies`, and each directory held **0 files** afterwards, so every artifact came from
+Central. The JVM closure resolves `client-sdk:0.17.0` → `client-sdk-jvm` and `agent-core:0.17.0` →
+`agent-core-jvm`, over `protocol`/`protocol-jvm` + `log`/`log-jvm`, all at `0.17.0`, on
+`ktor-client-okhttp` and `ktor-server-core` 3.5.1; the Android closure resolves the `-android`
+variants of all four.
+
+---
+
 ## Release evidence — published 2026-12-18 (0.16.1)
 
 Tag `v0.16.1` is annotated object `89d6028`, on commit `a492492` (the merge of #89), cut after all

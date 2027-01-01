@@ -89,7 +89,7 @@ jobs:
           done
 
       - name: Attach to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: agent/build/libs/remoteble-agent-*-all.jar*
@@ -137,7 +137,7 @@ jobs:
           sha256sum dist/remoteble-agent-rs-linux-x86_64 > dist/remoteble-agent-rs-linux-x86_64.sha256
 
       - name: Attach to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
@@ -190,7 +190,7 @@ jobs:
           sha256sum dist/remoteble-agent-rs-linux-aarch64 > dist/remoteble-agent-rs-linux-aarch64.sha256
 
       - name: Attach to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
@@ -265,7 +265,7 @@ jobs:
           rm -rf RemoteBleAgentRs.app
 
       - name: Attach to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
@@ -313,7 +313,7 @@ jobs:
           "$hash  $(Split-Path -Leaf $artifact)" | Out-File -NoNewline -Encoding ascii "$artifact.sha256"
 
       - name: Attach to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
